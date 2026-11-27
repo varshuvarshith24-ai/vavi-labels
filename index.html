@@ -276,6 +276,13 @@ h2 .pf-chev { display: inline-block; width: 1.1em; }
 .loyal .lc { gap: 4px; }
 .fm-hist { font-size: 0.9rem; line-height: 1.45; }
 .fm-hist-btn { margin-top: 8px; }
+.bd-row { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.bd { display: inline-block; padding: 3px 10px; border-radius: 999px; font-weight: 800; font-size: 0.78rem; letter-spacing: .02em; border: 1px solid rgba(0,0,0,.25); }
+.bd-fraud { background: #c0312d; color: #fff; } .bd-ret { background: #ffb347; color: #4a2c00; }
+.bd-gold { background: #ffd24a; color: #5a4100; } .bd-silver { background: #dfe3e8; color: #38404a; } .bd-bronze { background: #e8b98a; color: #5a3112; }
+.bd-ok { background: #cfeedd; color: #11552f; }
+.bd-n { opacity: .85; }
+.fr-inline textarea { width: 100%; box-sizing: border-box; margin: 6px 0; }
 .fm-hist { margin-top: 8px; border: 1px dashed var(--line); border-radius: 8px; padding: 8px; font-size: 0.82rem; display: flex; flex-direction: column; gap: 4px; overflow-wrap: anywhere; }
 .fm-hl { line-height: 1.4; }
 .fm-col mark { background: rgba(240, 170, 20, 0.4); color: inherit; border-radius: 2px; padding: 0 1px; }
@@ -2458,9 +2465,12 @@ summary { cursor: pointer; font-weight: 600; min-height: 44px; display: flex; al
     <h2 id="h-pref">Checks</h2>
     <p class="help">Change these yourself whenever your order volume changes. They are saved on this phone.</p>
     <div class="stack" style="gap:10px">
-      <div class="field"><label for="pref-loyal">Loyal customer: highlight after this many earlier orders</label><input id="pref-loyal" type="text" inputmode="numeric" autocomplete="off"></div>
+      <div class="field"><label for="pref-loyal">Gift alert: remind me to send a gift to customers who reached this level before</label><select id="pref-loyal"><option value="gold">Gold (standard)</option><option value="silver">Silver</option><option value="bronze">Bronze</option></select></div>
       <div class="field"><label for="pref-fraud">Fraud check: show a label when it matches a fraud record by at least this percent</label><input id="pref-fraud" type="text" inputmode="numeric" autocomplete="off"></div>
       <div class="field"><label for="pref-retmin">High-returns check: flag a customer who has returned at least this many orders</label><input id="pref-retmin" type="text" inputmode="numeric" autocomplete="off"></div>
+      <div class="field"><label for="pref-gold">Gold customer: this many orders or more (all orders of that customer)</label><input id="pref-gold" type="text" inputmode="numeric" autocomplete="off"></div>
+      <div class="field"><label for="pref-silver">Silver customer: this many orders or more</label><input id="pref-silver" type="text" inputmode="numeric" autocomplete="off"></div>
+      <div class="field"><label for="pref-bronze">Bronze customer: this many orders or more</label><input id="pref-bronze" type="text" inputmode="numeric" autocomplete="off"></div>
       <p class="help">Standard values are 10 orders and 70%. A higher percentage means fewer, surer fraud matches. A lower one shows more possible matches. High returns standard: 2 returned orders. RTO is not counted.</p>
       <div class="row" style="justify-content:flex-start;gap:8px"><button class="btn" id="pref-save" type="button">Save</button><button class="btn ghost" id="pref-reset" type="button">Reset to standard</button></div>
       <p class="msg" id="pref-msg" role="status"></p>
@@ -3133,6 +3143,7 @@ summary { cursor: pointer; font-weight: 600; min-height: 44px; display: flex; al
         var body = el("span", "addr-text", r.customer);
         a.appendChild(body);
         n.appendChild(a);
+        if (window.VaviBadges) n.appendChild(window.VaviBadges.attach({ orderNo: r.orderNo, name: r.customerName, address: r.customerAddress, pincode: r.pincode }));
         var cb = el("button", "btn ghost copyaddr", "Copy address");
         cb.type = "button";
         cb.addEventListener("click", function () { copyText(r.customer, body, cb, "Copy address"); });
@@ -4088,6 +4099,8 @@ summary { cursor: pointer; font-weight: 600; min-height: 44px; display: flex; al
       line(card, "Order", r.order.orderNo + (r.matches > 1 ? " (" + r.matches + " items in this order)" : ""));
       line(card, "Courier", r.order.courier); line(card, "Product", r.order.sku);
       line(card, "Payment", r.order.payment + " · " + rs(r.order.amount));
+      card.appendChild(window.VaviBadges.attach(r.order));
+      card.appendChild(historyButton(card, r.order));
       $("fr-details").hidden = false;
       setMsg("fr-msg", "Details found. Write the reason, then add it to the fraud list.");
       $("fr-reason").focus();
@@ -4124,6 +4137,7 @@ summary { cursor: pointer; font-weight: 600; min-height: 44px; display: flex; al
     SH.call("customer_history", { orderNo: f.orderNo, name: f.name, address: f.address, pincode: f.pincode }).then(function (h) {
       panel.textContent = "";
       if (!h.found) { panel.textContent = "No orders found for this customer in your sheet (older orders may be in the archive)."; return; }
+      if (window.VaviBadges) panel.appendChild(window.VaviBadges.fromHistory(h, f));
       panel.appendChild(el("div", "fm-name", h.name + " · " + h.orders + " orders: " + h.paid + " paid, " + h.returned + " returned" + (h.rto ? ", " + h.rto + " RTO" : "") + (h.pending ? ", " + h.pending + " not updated yet" : "")));
       if (h.address) panel.appendChild(el("small", "", "Address: " + h.address + (h.pincode && h.address.indexOf(h.pincode) < 0 ? " – " + h.pincode : "")));
       if (h.names && h.names.length) panel.appendChild(el("small", "", "Name also written as: " + h.names.join(" / ")));
@@ -4147,6 +4161,108 @@ summary { cursor: pointer; font-weight: 600; min-height: 44px; display: flex; al
     return hb;
   }
   window.VaviHistoryButton = historyButton;
+
+  /* ---- Customer badges (Fraud / High returns / Gold-Silver-Bronze / All paid) and "Report as fraud" from anywhere ---- */
+  function tiers() { return { g: lsn("vavi_tier_gold", 2, 1000, 10), s: lsn("vavi_tier_silver", 2, 1000, 5), b: lsn("vavi_tier_bronze", 2, 1000, 3) }; }
+  var fraudBd = null;
+  function fraudsForBadge() {
+    if (fraudBd && Date.now() - fraudBd.at < 600000) return Promise.resolve(fraudBd.list);
+    var sv = null; try { sv = JSON.parse(localStorage.getItem("vavi_badge_fraud") || "null"); } catch (x) {}
+    if (sv && sv.list && Date.now() - sv.at < 600000) { fraudBd = sv; return Promise.resolve(sv.list); }
+    return SH.call("fraud_list", {}, { tries: 2 }).then(function (r) {
+      var list = (r.frauds || []).filter(function (x) { return x.type !== "returns"; });
+      fraudBd = { at: Date.now(), list: list }; try { localStorage.setItem("vavi_badge_fraud", JSON.stringify(fraudBd)); } catch (x) {}
+      return list;
+    }).catch(function () { return (sv && sv.list) || []; });
+  }
+  function badgeList(b, f, frauds) {
+    var t = [], T = tiers();
+    if (frauds && frauds.length && (f.name || f.address)) {
+      var m = F.findMatches([{ awb: "x", customerName: f.name || "", customerAddress: f.address || "" }], frauds, threshold())[0];
+      if (m) t.push({ cls: "bd-fraud", text: "FRAUD LIST · " + m.pct + "% match" });
+    }
+    if (b && b.found) {
+      if (b.returned >= retMin()) t.push({ cls: "bd-ret", text: "HIGH RETURNS · " + b.returned + " returned" });
+      if (b.orders >= T.g) t.push({ cls: "bd-gold", text: "GOLD · " + b.orders + " orders" });
+      else if (b.orders >= T.s) t.push({ cls: "bd-silver", text: "SILVER · " + b.orders + " orders" });
+      else if (b.orders >= T.b) t.push({ cls: "bd-bronze", text: "BRONZE · " + b.orders + " orders" });
+      if (b.orders >= 2 && b.returned + (b.rto || 0) === 0 && b.paid >= 2) t.push({ cls: "bd-ok", text: "ALL PAID · no returns" });
+    }
+    return t;
+  }
+  function fillBadges(row, t, b) {
+    row.textContent = "";
+    t.forEach(function (x) { row.appendChild(el("span", "bd " + x.cls, x.text)); });
+    if (b && b.found) row.appendChild(el("small", "bd-n", b.orders + (b.orders === 1 ? " order" : " orders") + " · " + b.paid + " paid" + (b.returned ? " · " + b.returned + " returned" : "") + (b.rto ? " · " + b.rto + " RTO" : "") + (b.pending ? " · " + b.pending + " not updated yet" : "")));
+    else if (!t.length) { row.hidden = true; }
+  }
+  var bdQ = [], bdTimer = 0, bdMem = {};
+  function flushBadges() {
+    bdTimer = 0; var q = bdQ; bdQ = [];
+    while (q.length) {
+      var part = q.splice(0, 150);
+      (function (part) {
+        Promise.all([SH.call("customer_badges", { items: part.map(function (p) { return p.f; }) }, { tries: 2 }).catch(function () { return null; }), fraudsForBadge()]).then(function (r) {
+          part.forEach(function (p, i) {
+            var b = r[0] && r[0].badges ? r[0].badges[i] : null;
+            if (!r[0] && !(r[1] && r[1].length)) { p.row.hidden = true; return; }
+            if (b) bdMem[p.f.orderNo || (p.f.name + "|" + p.f.pincode)] = { at: Date.now(), b: b };
+            fillBadges(p.row, badgeList(b, p.f, r[1]), b);
+          });
+        });
+      })(part);
+    }
+  }
+  // returns a row to put in the page; the badges fill in by themselves a moment later (one call for all rows shown together)
+  window.VaviBadges = {
+    attach: function (f, pre) {
+      var row = el("div", "bd-row"), ck = f.orderNo || (f.name + "|" + f.pincode), hit = bdMem[ck];
+      if (!pre && hit && Date.now() - hit.at < 600000) pre = hit.b;
+      if (pre) {                                   // the sheet already sent the numbers with the list: show at once, no extra call
+        bdMem[ck] = { at: Date.now(), b: pre };
+        fraudsForBadge().then(function (fr) { fillBadges(row, badgeList(pre, f, fr), pre); });
+        return row;
+      }
+      row.appendChild(el("small", "bd-n", "Checking this customer …"));
+      bdQ.push({ f: { orderNo: f.orderNo, name: f.name, address: f.address, pincode: f.pincode }, row: row });
+      if (!bdTimer) bdTimer = setTimeout(flushBadges, 80);
+      return row;
+    },
+    fromHistory: function (h, f) {
+      var row = el("div", "bd-row"), b = { found: true, orders: h.orders, paid: h.paid, returned: h.returned, rto: h.rto, pending: h.pending };
+      fraudsForBadge().then(function (fr) { fillBadges(row, badgeList(b, f, fr), b); }); return row;
+    }
+  };
+
+  // "Report as fraud" under any customer: the reason is compulsory
+  window.VaviFraudReport = function (host, rec, row) {
+    var wrap = el("div", "fr-inline"), open = false, form = null;
+    var tb = el("button", "btn sm ghost fm-hist-btn", "Report as fraud"); tb.type = "button";
+    wrap.appendChild(tb);
+    tb.addEventListener("click", function () {
+      if (open) { form.remove(); open = false; tb.textContent = "Report as fraud"; return; }
+      open = true; tb.textContent = "Cancel";
+      form = el("div", "fm-hist");
+      form.appendChild(el("div", "fm-name", "Report " + (rec.name || "this customer") + " as fraud"));
+      var ta = el("textarea"); ta.placeholder = "Reason (required): for example refused delivery, fake return, wrong product returned"; ta.rows = 3; form.appendChild(ta);
+      var add = el("button", "btn sm", "Add to fraud list"); add.type = "button"; add.disabled = true; form.appendChild(add);
+      var m = el("p", "msg"); m.setAttribute("role", "status"); form.appendChild(m);
+      ta.addEventListener("input", function () { add.disabled = !ta.value.trim(); });
+      add.addEventListener("click", function () {
+        var reason = ta.value.trim(); if (!reason) { m.className = "msg bad"; m.textContent = "A reason is required."; return; }
+        add.disabled = true; m.className = "msg"; m.textContent = "Adding …";
+        SH.call("fraud_add", { record: { orderNo: rec.orderNo, name: rec.name, address: rec.address, pincode: rec.pincode, courier: rec.courier, sku: rec.sku, payment: rec.payment, amount: rec.amount, reason: reason } }).then(function (r) {
+          cache = null; fraudBd = null; try { localStorage.removeItem("vavi_badge_fraud"); } catch (x) {}
+          m.textContent = r.duplicate ? "This order was already in the fraud list." : "Added to the fraud list. Future labels will be checked against it.";
+          ta.disabled = true;
+          if (row) { row.hidden = false; row.insertBefore(el("span", "bd bd-fraud", "FRAUD LIST · reported now"), row.firstChild); }
+        }).catch(function (e) { m.className = "msg bad"; m.textContent = e.message; add.disabled = !ta.value.trim(); });
+      });
+      wrap.appendChild(form); ta.focus();
+    });
+    host.appendChild(wrap);
+    return wrap;
+  };
 
   function note(cls, text, retry) {
     card.hidden = false; card.textContent = ""; var n = el("div", "note " + cls, text); card.appendChild(n);
@@ -4510,7 +4626,8 @@ summary { cursor: pointer; font-weight: 600; min-height: 44px; display: flex; al
   var DEF_MIN = 10, DEF_PCT = 70, lastD = null, cachedMin = 0;
   function lsGet(k) { try { return localStorage.getItem(k) || ""; } catch (e) { return ""; } }
   function lsSet(k, v) { try { if (v === "") localStorage.removeItem(k); else localStorage.setItem(k, v); } catch (e) {} }
-  function getMin() { var n = parseInt(lsGet("vavi_loyal_min"), 10); return n >= 2 && n <= 1000 ? n : DEF_MIN; }
+  function giftTier() { var t = lsGet("vavi_gift_tier"); return t === "silver" || t === "bronze" ? t : "gold"; }
+  function getMin() { var d = { gold: 10, silver: 5, bronze: 3 }[giftTier()], n = parseInt(lsGet("vavi_tier_" + giftTier()), 10); return n >= 2 && n <= 1000 ? n : d; }
   function getPct() { var n = parseInt(lsGet("vavi_fraud_pct"), 10); return n >= 50 && n <= 100 ? n : DEF_PCT; }
   var card = document.getElementById("loyal-card"), cache = null, token = 0, lastCount = -1;
   function el(tag, cls, text) { var n = document.createElement(tag); if (cls) n.className = cls; if (text !== undefined) n.textContent = text; return n; }
@@ -4537,11 +4654,11 @@ summary { cursor: pointer; font-weight: 600; min-height: 44px; display: flex; al
       var prev = c.orderNos.filter(function (o) { return !upload[o]; }).length + (c.archived || 0);   // orders from before these labels
       if (prev >= MIN) hits.push({ c: c, prev: prev, rows: rows });
     });
-    if (!hits.length) { note("info", "Loyal customer check done: no customer in these labels has ordered " + MIN + " or more times before." + atText(), true); return; }
+    if (!hits.length) { note("info", "Gift alert check done: no customer in these labels has ordered " + MIN + " or more times before." + atText(), true); return; }
     card.hidden = false; card.textContent = "";
     var box = el("section", "loyal");
-    box.appendChild(el("h2", "", "Loyal customers: " + hits.length + (hits.length === 1 ? " order" : " customers") + " in these labels"));
-    box.appendChild(el("p", "help", "These customers already ordered " + MIN + " or more times before. A gift could go in their parcel."));
+    box.appendChild(el("h2", "", "Gift alert: " + hits.length + (hits.length === 1 ? " order" : " customers") + " in these labels"));
+    box.appendChild(el("p", "help", "These customers already ordered " + MIN + " or more times before (" + giftTier().toUpperCase() + " level or higher). A gift could go in their parcel."));
     hits.sort(function (a, b) { return b.prev - a.prev; }).forEach(function (h) {
       var it = el("div", "lc"), top = el("div", "top"); top.style.cssText = "display:flex;justify-content:space-between;gap:8px;font-weight:600";
       top.appendChild(el("span", "", h.c.name)); top.appendChild(el("span", "", h.prev + " earlier orders"));
@@ -4571,9 +4688,9 @@ summary { cursor: pointer; font-weight: 600; min-height: 44px; display: flex; al
     if (!d || !d.allRows) return;
     lastD = d;
     var my = ++token, MIN = getMin();
-    if (!SH.connected()) { note("info", "Loyal customer check is off. Connect your sheet in Settings (gear icon) to use it."); return; }
+    if (!SH.connected()) { note("info", "Gift alert check is off. Connect your sheet in Settings (gear icon) to use it."); return; }
     if (cache && cachedMin === MIN) { show(d, cache); return; }
-    note("info", "Checking for loyal customers …");
+    note("info", "Checking for gift-alert customers …");
     function retryMsg(n, of, w) { if (my === token) note("info", n === 0 ? "Waking the sheet …" : "Slow connection" + (w ? " (" + w + ")" : "") + ". Trying again (" + n + " of " + of + ") …"); }
     SH.call("loyal", { min: MIN }, { onRetry: retryMsg }).then(function (r) { cache = r.customers || []; cachedMin = MIN; cacheAt = Date.now(); try { localStorage.setItem("vavi_loyal_cache", JSON.stringify({ ts: Date.now(), min: MIN, customers: cache })); } catch (x) {} if (my === token) show(d, cache); })
       .catch(function (e) {
@@ -4588,7 +4705,7 @@ summary { cursor: pointer; font-weight: 600; min-height: 44px; display: flex; al
           card.hidden = false; card.insertBefore(warn, card.firstChild);
           return;
         }
-        note("warn", "Loyal customer check could not run, so these labels were NOT checked. " + e.message, true);
+        note("warn", "Gift alert check could not run, so these labels were NOT checked. " + e.message, true);
       });   // the labels themselves are not affected
   }
   window.addEventListener("vavi:results", function (e) {
@@ -4604,21 +4721,27 @@ summary { cursor: pointer; font-weight: 600; min-height: 44px; display: flex; al
   function say(t, bad) { msg.textContent = t; msg.className = "msg" + (bad ? " bad" : ""); }
   var inRM = document.getElementById("pref-retmin"), inRP = null;
   function getRM() { var n = parseInt(lsGet("vavi_ret_min"), 10); return n >= 2 && n <= 50 ? n : 2; }
-  function fill() { inL.value = getMin(); inF.value = getPct(); if (inRM) inRM.value = getRM(); }
+  var inG = document.getElementById("pref-gold"), inS = document.getElementById("pref-silver"), inB = document.getElementById("pref-bronze");
+  function tv(k, d) { var n = parseInt(lsGet(k), 10); return n >= 2 && n <= 1000 ? n : d; }
+  function fill() { inL.value = giftTier(); inF.value = getPct(); if (inRM) inRM.value = getRM(); if (inG) { inG.value = tv("vavi_tier_gold", 10); inS.value = tv("vavi_tier_silver", 5); inB.value = tv("vavi_tier_bronze", 3); } }
   document.getElementById("pref-save").addEventListener("click", function () {
     var l = String(inL.value).trim(), f = String(inF.value).trim();
-    var okL = /^\d+$/.test(l) && +l >= 2 && +l <= 1000, okF = /^\d+$/.test(f) && +f >= 50 && +f <= 100;
-    if (!okL) { say("Loyal customer orders must be a whole number from 2 to 1000. Nothing was changed.", true); return; }
+    var okL = l === "gold" || l === "silver" || l === "bronze", okF = /^\d+$/.test(f) && +f >= 50 && +f <= 100;
+    if (!okL) { say("Pick Gold, Silver or Bronze for the gift alert. Nothing was changed.", true); return; }
     if (!okF) { say("Fraud match percentage must be a whole number from 50 to 100. Nothing was changed.", true); return; }
     var rm = inRM ? String(inRM.value).trim() : "2";
     if (!(/^\d+$/.test(rm) && +rm >= 2 && +rm <= 50)) { say("High-returns count must be a whole number from 2 to 50. Nothing was changed.", true); return; }
-    lsSet("vavi_loyal_min", +l === DEF_MIN ? "" : l); lsSet("vavi_fraud_pct", +f === DEF_PCT ? "" : f);
+    var tg = inG ? String(inG.value).trim() : "10", ts = inS ? String(inS.value).trim() : "5", tb = inB ? String(inB.value).trim() : "3";
+    if (!(/^\d+$/.test(tg) && /^\d+$/.test(ts) && /^\d+$/.test(tb) && +tb >= 2 && +tg <= 1000)) { say("Gold, silver and bronze must be whole numbers from 2 to 1000. Nothing was changed.", true); return; }
+    if (!(+tg > +ts && +ts > +tb)) { say("Gold must be higher than silver, and silver higher than bronze. Nothing was changed.", true); return; }
+    lsSet("vavi_gift_tier", l === "gold" ? "" : l); lsSet("vavi_fraud_pct", +f === DEF_PCT ? "" : f);
     lsSet("vavi_ret_min", +rm === 2 ? "" : rm);
-    say("Saved. Loyal customers: " + l + " or more earlier orders. Fraud match: " + f + "% or more. High returns: " + rm + " or more returned orders.");
+    lsSet("vavi_tier_gold", +tg === 10 ? "" : tg); lsSet("vavi_tier_silver", +ts === 5 ? "" : ts); lsSet("vavi_tier_bronze", +tb === 3 ? "" : tb);
+    say("Saved. Gift alert from " + l + " level (" + getMin() + " or more earlier orders). Fraud match: " + f + "% or more. High returns: " + rm + " or more returned orders. Gold " + tg + "+, silver " + ts + "+, bronze " + tb + "+ orders.");
     window.dispatchEvent(new CustomEvent("vavi:prefs"));
   });
   document.getElementById("pref-reset").addEventListener("click", function () {
-    lsSet("vavi_loyal_min", ""); lsSet("vavi_fraud_pct", ""); lsSet("vavi_ret_min", ""); fill(); say("Back to the standard values (10 orders, 70%, high returns 2).");
+    lsSet("vavi_gift_tier", ""); lsSet("vavi_fraud_pct", ""); lsSet("vavi_ret_min", ""); lsSet("vavi_tier_gold", ""); lsSet("vavi_tier_silver", ""); lsSet("vavi_tier_bronze", ""); fill(); say("Back to the standard values (gift alert at Gold, 70%, high returns 2).");
     window.dispatchEvent(new CustomEvent("vavi:prefs"));
   });
   document.getElementById("tab-set").addEventListener("click", fill);
@@ -5024,7 +5147,7 @@ summary { cursor: pointer; font-weight: 600; min-height: 44px; display: flex; al
     if (copyable && v) { var c = el("button", "btn ghost sm", "Copy"); c.type = "button"; c.addEventListener("click", function () { copy(v, function (m) { c.textContent = m; setTimeout(function () { c.textContent = "Copy"; }, 1500); }); }); r.appendChild(c); }
     box.appendChild(r);
   }
-  function card(o) {
+  function card(o, pre) {
     var c = el("div", "sr-card");
     c.appendChild(el("div", "sr-head", o.orderNo || "(no order number)"));
     if (o.archived) c.appendChild(el("div", "note info", "From the old archive in your Drive"));
@@ -5043,7 +5166,10 @@ summary { cursor: pointer; font-weight: 600; min-height: 44px; display: flex; al
     }
     line(c, "Customer", o.name);
     if (o.address) line(c, "Address", o.address, true); else line(c, "Pincode", o.pincode);
+    var brow = null;
+    if (!o.archived && (o.name || o.address) && window.VaviBadges) { brow = window.VaviBadges.attach({ orderNo: o.orderNo, name: o.name, address: o.address, pincode: o.pincode }, pre); c.appendChild(brow); }
     if (!o.archived && o.name && window.VaviHistoryButton) c.appendChild(window.VaviHistoryButton(c, { orderNo: o.orderNo, name: o.name, address: o.address, pincode: o.pincode }));
+    if (!o.archived && o.orderNo && (o.name || o.address) && window.VaviFraudReport) window.VaviFraudReport(c, { orderNo: o.orderNo, name: o.name, address: o.address, pincode: o.pincode, courier: o.courier, sku: o.sku, payment: o.payment, amount: o.value }, brow);
     return c;
   }
   function run() {
@@ -5057,7 +5183,7 @@ summary { cursor: pointer; font-weight: 600; min-height: 44px; display: flex; al
       var n = r.results.length;
       if (!n) { msg.textContent = arc ? (r.archiveError || "Not found, even in the old archive. Check the spelling or the number.") : "Not found. Check the spelling or the number. For orders older than a year, tick “Also search the old archive”."; return; }
       msg.textContent = (r.total > n ? "Showing the latest " + n + " of " + r.total + " matches. Type more to narrow it down." : n + (n === 1 ? " order found." : " orders found.")) + (r.archiveError ? " " + r.archiveError : "");
-      r.results.forEach(function (o) { out.appendChild(card(o)); });
+      r.results.forEach(function (o, i) { out.appendChild(card(o, (r.badges || [])[i])); });
     }).catch(function (e) { if (my === token) { msg.className = "msg bad"; msg.textContent = e.message; } })
       .then(function () { if (my === token) go.disabled = false; });
   }
@@ -5072,7 +5198,7 @@ summary { cursor: pointer; font-weight: 600; min-height: 44px; display: flex; al
 // App version and "new version available" notice (standalone page only). The page checks its own address for a newer build.
 (function () {
   if (window.claude && window.claude.use) return;
-  var VAVI_APP_VERSION="27 Nov 2026, 18:10";
+  var VAVI_APP_VERSION="28 Nov 2026, 03:50";
   function $(id) { return document.getElementById(id); }
   function el(tag, cls, text) { var n = document.createElement(tag); if (cls) n.className = cls; if (text !== undefined) n.textContent = text; return n; }
   var banner = $("upd-banner"), host = $("ver-card"), lastCheck = 0, newVer = "", showVn = function () {};
@@ -6028,7 +6154,7 @@ if (typeof module !== 'undefined' && module.exports) module.exports = api; else 
     tagData.loyal.forEach(function (l) {
       if (t.some(function (x) { return x.cls === "dc-t-loy"; })) return;
       var inDay = (l.orderNos || []).filter(function (n) { return mine[n]; }).length;
-      if (inDay && l.orders - inDay >= tagData.loyalMin) t.push({ cls: "dc-t-loy", text: "Loyal · " + (l.orders - inDay) + " other orders" });
+      if (inDay && l.orders - inDay >= tagData.loyalMin) t.push({ cls: "dc-t-loy", text: "Gift alert · " + (l.orders - inDay) + " other orders" });
     });
     var kd = kindMap()[(c.orders[0] || {}).orderNo];
     if (kd) t.push(kd === "repeat" ? { cls: "nr-t-rep", text: "Repeat customer" } : { cls: "nr-t-new", text: "New customer" });
@@ -6036,14 +6162,15 @@ if (typeof module !== 'undefined' && module.exports) module.exports = api; else 
     return t;
   }
 
+  function isAlert(t) { return t.cls !== "dc-t-multi" && t.cls !== "nr-t-new" && t.cls !== "nr-t-rep"; }
   function render() {
     host.textContent = "";
     if (!data) return;
     var isToday = data.date === today(), word = isToday ? "today" : "on " + dmy(data.date);
     var list = data.customers.map(function (c) { return { c: c, tags: tagsFor(c) }; });
-    var multi = list.filter(function (x) { return x.c.count >= 2; }).length, tagged = list.filter(function (x) { return x.tags.some(function (t) { return t.cls !== "dc-t-multi"; }); }).length;
+    var multi = list.filter(function (x) { return x.c.count >= 2; }).length, tagged = list.filter(function (x) { return x.tags.some(isAlert); }).length;
     sumEl.textContent = list.length + " customers · " + data.namedOrders + " sub orders " + word + " · " + multi + " with 2 or more orders · " + tagged + " with a tag" + (data.unnamed ? " · " + data.unnamed + " orders have no name saved" : "");
-    var shown = onlyIn.checked ? list.filter(function (x) { return x.tags.length; }) : list;
+    var shown = onlyIn.checked ? list.filter(function (x) { return x.c.count >= 2 || x.tags.some(isAlert); }) : list;
     if (!shown.length) host.appendChild(el("p", "muted", onlyIn.checked ? "No customer needs attention " + word + "." : "No orders " + word + " in the sheet yet."));
     shown.forEach(function (x) {
       var c = x.c, row = el("div", "dc-row" + (x.tags.some(function (t) { return t.cls === "dc-t-fraud"; }) ? " dc-fraud" : ""));
@@ -6053,6 +6180,7 @@ if (typeof module !== 'undefined' && module.exports) module.exports = api; else 
       if (c.names && c.names.length) row.appendChild(el("small", "", "Name also written as: " + c.names.join(" / ")));
       row.appendChild(el("div", "dc-prod", Object.keys(c.skus).map(function (k) { return k + " × " + c.skus[k]; }).join(" · ") + " · Rs " + Math.round(c.value).toLocaleString("en-IN")));
       row.appendChild(el("small", "dc-nos", c.orders.map(function (o) { return o.orderNo; }).join(", ")));
+      if (window.VaviBadges) row.appendChild(window.VaviBadges.attach({ orderNo: c.orders[0] && c.orders[0].orderNo, name: c.name, address: c.address, pincode: c.pincode }, (data.badges || [])[data.customers.indexOf(c)]));
       if (window.VaviHistoryButton) row.appendChild(window.VaviHistoryButton(row, { orderNo: c.orders[0] && c.orders[0].orderNo, name: c.name, address: c.address, pincode: c.pincode }));
       host.appendChild(row);
     });
@@ -6239,6 +6367,7 @@ if (typeof module !== 'undefined' && module.exports) module.exports = api; else 
       if (c.earlier) row.appendChild(el("div", "dc-addr", "Before this: " + c.earlier.orders + (c.earlier.orders === 1 ? " order" : " orders") + " · first " + dmy(c.earlier.first) + " · last " + dmy(c.earlier.last)));
       row.appendChild(el("div", "dc-prod", Object.keys(c.skus).map(function (k) { return k + " × " + c.skus[k]; }).join(" · ") + " · Rs " + Math.round(c.value).toLocaleString("en-IN")));
       row.appendChild(el("small", "dc-nos", c.orders.map(function (o) { return (data.from === data.to ? "" : dmy(o.date).slice(0, 5) + " ") + o.orderNo; }).join(", ")));
+      if (window.VaviBadges) row.appendChild(window.VaviBadges.attach({ orderNo: c.orders[0] && c.orders[0].orderNo, name: c.name, address: c.address, pincode: c.pincode }, (data.badges || [])[data.customers.indexOf(c)]));
       if (window.VaviHistoryButton) row.appendChild(window.VaviHistoryButton(row, { orderNo: c.orders[0] && c.orders[0].orderNo, name: c.name, address: c.address, pincode: c.pincode }));
       host.appendChild(row);
     });

@@ -281,6 +281,7 @@ h2 .pf-chev { display: inline-block; width: 1.1em; }
 .bd-fraud { background: #c0312d; color: #fff; } .bd-ret { background: #ffb347; color: #4a2c00; }
 .bd-gold { background: #ffd24a; color: #5a4100; } .bd-silver { background: #dfe3e8; color: #38404a; } .bd-bronze { background: #e8b98a; color: #5a3112; }
 .bd-ok { background: #cfeedd; color: #11552f; }
+.bd-few { background: #fff; color: #33474c; border: 1.5px solid #8a9a9e; }
 .bd-n { opacity: .85; }
 .fr-inline textarea { width: 100%; box-sizing: border-box; margin: 6px 0; }
 .fm-hist { margin-top: 8px; border: 1px dashed var(--line); border-radius: 8px; padding: 8px; font-size: 0.82rem; display: flex; flex-direction: column; gap: 4px; overflow-wrap: anywhere; }
@@ -3816,6 +3817,7 @@ summary { cursor: pointer; font-weight: 600; min-height: 44px; display: flex; al
       var it = el("details", "rc"), sm = el("summary", "");
       var top = el("div", "top"); top.appendChild(el("span", "", c.name)); top.appendChild(el("span", "", c.returned + " returned of " + c.orders));
       sm.appendChild(top);
+      if (window.VaviBadges) sm.appendChild(window.VaviBadges.attach({ orderNo: (c.list && c.list[0] && c.list[0].orderNo) || "", name: c.name, address: c.address, pincode: c.pincode }, { found: true, orders: c.orders, paid: c.paid || 0, returned: c.returned || 0, rto: c.rto || 0, pending: c.pending || 0 }));
       sm.appendChild(el("small", "", c.returned + " returned · " + c.paid + " paid · " + c.pct + "% returned · " + rs(c.lost) + " in returned orders"));
       it.appendChild(sm);
       var pr = el("div", "rc-profile");
@@ -3852,6 +3854,7 @@ summary { cursor: pointer; font-weight: 600; min-height: 44px; display: flex; al
       var top = el("div", "top"); top.appendChild(el("span", "", c.name)); top.appendChild(el("span", "", c.orders + " orders · " + rs(c.value)));
       sm.appendChild(top);
       var stt = c.stat || null, back = stt ? (stt.rto || 0) + (stt.returned || 0) : 0;
+      if (window.VaviBadges) { var sx = c.stat || {}; sm.appendChild(window.VaviBadges.attach({ orderNo: (c.list && c.list[0] && c.list[0].orderNo) || "", name: c.name, address: c.address, pincode: c.pincode }, { found: true, orders: c.orders, paid: (sx.paid || 0) + (sx.shipped || 0), returned: sx.returned || 0, rto: sx.rto || 0, pending: sx.pending || 0 })); }
       sm.appendChild(el("small", "", "First " + V.shortDate(c.first) + ", last " + V.shortDate(c.last) + (c.topSku ? " · mostly " + c.topSku : "") + (back ? " · " + back + " came back (RTO/return)" : "")));
       it.appendChild(sm);
       var pr = el("div", "rc-profile"), list = c.list || [];
@@ -4186,6 +4189,7 @@ summary { cursor: pointer; font-weight: 600; min-height: 44px; display: flex; al
       if (b.orders >= T.g) t.push({ cls: "bd-gold", text: "GOLD · " + b.orders + " orders" });
       else if (b.orders >= T.s) t.push({ cls: "bd-silver", text: "SILVER · " + b.orders + " orders" });
       else if (b.orders >= T.b) t.push({ cls: "bd-bronze", text: "BRONZE · " + b.orders + " orders" });
+      else t.push({ cls: "bd-few", text: b.orders === 1 ? "1 ORDER · first time" : b.orders + " ORDERS" });
       if (b.orders >= 2 && b.returned + (b.rto || 0) === 0 && b.paid >= 2) t.push({ cls: "bd-ok", text: "ALL PAID · no returns" });
     }
     return t;
@@ -5198,7 +5202,7 @@ summary { cursor: pointer; font-weight: 600; min-height: 44px; display: flex; al
 // App version and "new version available" notice (standalone page only). The page checks its own address for a newer build.
 (function () {
   if (window.claude && window.claude.use) return;
-  var VAVI_APP_VERSION="28 Nov 2026, 03:50";
+  var VAVI_APP_VERSION="28 Nov 2026, 04:15";
   function $(id) { return document.getElementById(id); }
   function el(tag, cls, text) { var n = document.createElement(tag); if (cls) n.className = cls; if (text !== undefined) n.textContent = text; return n; }
   var banner = $("upd-banner"), host = $("ver-card"), lastCheck = 0, newVer = "", showVn = function () {};

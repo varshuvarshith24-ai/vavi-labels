@@ -139,6 +139,7 @@ p { margin: 0; }
 .note.warn { background: var(--warn-bg); color: var(--warn-ink); border: 1px solid var(--warn-line); }
 .note.info { background: var(--accent-soft); color: var(--ink); }
 .note h3 { margin: 0 0 4px; font-size: 1rem; }
+.vrk { display: flex; align-items: center; gap: 6px; white-space: nowrap; width: auto; margin: 10px 0 0 auto; }
 .addr { margin: 8px 0 0; padding: 8px 10px; background: var(--surface); color: var(--ink); border-radius: 6px; font-family: var(--font-mono); font-size: 0.85rem; white-space: pre-wrap; overflow-wrap: anywhere; }
 .copyaddr { width: 100%; margin-top: 8px; }
 .addr small { display: block; color: var(--muted); margin-bottom: 4px; font-family: var(--font-body); font-size: 0.8rem; }
@@ -276,6 +277,10 @@ h2 .pf-chev { display: inline-block; width: 1.1em; }
 .loyal .lc { gap: 4px; }
 .fm-hist { font-size: 0.9rem; line-height: 1.45; }
 .fm-hist-btn { margin-top: 8px; }
+.hc-row { display: flex; gap: 10px; align-items: flex-start; padding: 9px 0; border-bottom: 1px dashed rgba(128,128,128,.4); }
+.hc-dot { flex: 0 0 24px; height: 24px; border-radius: 50%; display: inline-flex; align-items: center; justify-content: center; font-weight: 800; font-size: 0.85rem; color: #fff; }
+.hc-ok { background: #1d7a45; } .hc-warn { background: #c77700; } .hc-bad { background: #c0312d; }
+.hc-d { font-size: 0.88rem; opacity: .9; }
 .bd-row { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
 .bd { display: inline-block; padding: 3px 10px; border-radius: 999px; font-weight: 800; font-size: 0.78rem; letter-spacing: .02em; border: 1px solid rgba(0,0,0,.25); }
 .bd-fraud { background: #c0312d; color: #fff; } .bd-ret { background: #ffb347; color: #4a2c00; }
@@ -2303,7 +2308,7 @@ summary { cursor: pointer; font-weight: 600; min-height: 44px; display: flex; al
       <details class="card fold" id="f-today" open><summary><h2>Today's customers</h2></summary><div class="fold-body">
         <div class="rep-bar"><p class="sub" id="dc-sub"></p><button class="btn ghost sm" id="dc-refresh" type="button">Refresh</button></div>
         <label class="muted" style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">Day <input type="date" id="dc-date"> (pick any earlier day to see that day)</label>
-        <label class="muted" style="display:flex;gap:8px;align-items:center"><input type="checkbox" id="dc-only"> Show only customers with a tag or 2+ orders</label>
+        <label class="muted" style="display:flex;gap:8px;align-items:center"><input type="checkbox" id="dc-only"> Show only customers with 2+ orders, a warning, Vizianagaram or a gift</label>
         <p class="sub" id="dc-sum"></p>
         <div class="stack" id="dc-list" style="gap:10px"></div>
       </div></details>
@@ -2471,7 +2476,7 @@ summary { cursor: pointer; font-weight: 600; min-height: 44px; display: flex; al
     <div class="row"><h2 id="h-settings">Settings</h2><button class="btn ghost sm" id="set-back" type="button">Back</button></div>
   <section class="card" aria-labelledby="h-pref">
     <h2 id="h-pref">Checks</h2>
-    <p class="help">Change these yourself whenever your order volume changes. They are saved on this phone.</p>
+    <p class="help">Change these yourself whenever your order volume changes. They are saved on this phone and in your sheet, so every phone uses the same numbers.</p>
     <div class="stack" style="gap:10px">
       <div class="field"><label for="pref-loyal">Gift alert: remind me to send a gift to customers who reached this level before</label><select id="pref-loyal"><option value="gold">Gold (standard)</option><option value="silver">Silver</option><option value="bronze">Bronze</option></select></div>
       <div class="field"><label for="pref-fraud">Fraud check: show a label when it matches a fraud record by at least this percent</label><input id="pref-fraud" type="text" inputmode="numeric" autocomplete="off"></div>
@@ -2482,8 +2487,10 @@ summary { cursor: pointer; font-weight: 600; min-height: 44px; display: flex; al
       <p class="help">Standard values are 10 orders and 70%. A higher percentage means fewer, surer fraud matches. A lower one shows more possible matches. High returns standard: 2 returned orders. RTO is not counted.</p>
       <div class="row" style="justify-content:flex-start;gap:8px"><button class="btn" id="pref-save" type="button">Save</button><button class="btn ghost" id="pref-reset" type="button">Reset to standard</button></div>
       <p class="msg" id="pref-msg" role="status"></p>
+      <p class="help" id="pref-sync"></p>
     </div>
   </section>
+  <section class="card" id="health-card"></section>
   <section class="card" id="layout-card"></section>
   <section class="card" id="lock-card"></section>
   <section class="card" id="ver-card"></section>
@@ -2984,6 +2991,13 @@ summary { cursor: pointer; font-weight: 600; min-height: 44px; display: flex; al
   }
 
   function canSave() { return true; }
+  // one look and one place for every "Check again": bottom right inside the box it belongs to
+  window.VaviRecheck = function (fn) {
+    var b = document.createElement("button"); b.type = "button"; b.className = "btn sm ghost vrk";
+    var i = document.createElement("span"); i.setAttribute("aria-hidden", "true"); i.textContent = "\u21BB";
+    b.appendChild(i); b.appendChild(document.createTextNode("Check again"));
+    b.addEventListener("click", fn); return b;
+  };
 
   if (!window.pdfjsLib || !window.PDFLib) {
     setStatus("The PDF tools did not load. Check your internet connection and reopen this page.", true);
@@ -3166,7 +3180,19 @@ summary { cursor: pointer; font-weight: 600; min-height: 44px; display: flex; al
     if (c.dups.length) notes.appendChild(el("div", "note warn", c.dups.length + " repeated label" + (c.dups.length === 1 ? " was" : "s were") + " ignored because the same AWB appeared twice in these PDFs."));
     var uncat = {};
     c.rows.forEach(function (r) { if (!r.category || (core.isSpoon(r.sku) && !core.listed(r.sku))) uncat[r.sku || "(no SKU)"] = 1; });
-    if (Object.keys(uncat).length) notes.appendChild(el("div", "note warn", "Not in your SKU list (unlisted ones show as Other, spoon ones in their own Spoon block, both last in the summary and PDFs): " + Object.keys(uncat).join(", ") + ". Add them under Settings, Manage SKUs."));
+    if (Object.keys(uncat).length) {
+      var sn = el("div", "note warn", "Not in your SKU list (unlisted ones show as Other, spoon ones in their own Spoon block, both last in the summary and PDFs): " + Object.keys(uncat).join(", ") + ". Add them under Settings, Manage SKUs.");
+      var sb = window.VaviRecheck(async function () {
+        sb.disabled = true;
+        try {
+          setStatus("Checking your SKU list …");
+          if (window.VaviSku) await window.VaviSku.refresh();
+          await rebuild();
+          setStatus(current.rows.length + " labels from " + S.sources.length + (S.sources.length === 1 ? " file." : " files.") + " SKU list checked again.");
+        } catch (err) { sb.disabled = false; setStatus("Could not check again. " + (err && err.message ? err.message : ""), true); }
+      });
+      sn.appendChild(sb); notes.appendChild(sn);
+    }
     if (c.skippedPages) notes.appendChild(el("div", "note info", c.skippedPages + " page" + (c.skippedPages === 1 ? "" : "s") + " without a label were skipped."));
 
     var td = new Date(), p2 = function (x) { return (x < 10 ? "0" : "") + x; };
@@ -4320,7 +4346,7 @@ summary { cursor: pointer; font-weight: 600; min-height: 44px; display: flex; al
 
   function note(cls, text, retry) {
     card.hidden = false; card.textContent = ""; var n = el("div", "note " + cls, text); card.appendChild(n);
-    if (retry) { var b = el("button", "btn sm ghost", cls === "warn" ? "Try again" : "Check again"); b.type = "button"; b.style.marginTop = "8px"; b.addEventListener("click", function () { cache = null; if (lastD) onResults(lastD); }); card.appendChild(b); }
+    if (retry) n.appendChild(window.VaviRecheck(function () { cache = null; if (lastD) onResults(lastD); }));
   }
 
   function words(host, text, set) {
@@ -4387,9 +4413,7 @@ summary { cursor: pointer; font-weight: 600; min-height: 44px; display: flex; al
     });
     label();
     box.appendChild(apply);
-    var again = el("button", "btn sm ghost", "Check again"); again.type = "button"; again.style.marginTop = "8px";
-    again.addEventListener("click", function () { cache = null; if (lastD) onResults(lastD); });
-    box.appendChild(again);
+    box.appendChild(window.VaviRecheck(function () { cache = null; if (lastD) onResults(lastD); }));
     card.appendChild(box);
   }
 
@@ -4412,8 +4436,7 @@ summary { cursor: pointer; font-weight: 600; min-height: 44px; display: flex; al
           show(d, old.frauds);
           var when = new Date(old.ts).toLocaleString("en-IN", { day: "numeric", month: "short", hour: "numeric", minute: "2-digit" });
           var warn = el("div", "note warn", "Could not reach the sheet, so the labels were checked against the fraud list saved on this phone (" + when + "). Reports added since then are not included.");
-          var rb = el("button", "btn sm ghost", "Try again"); rb.type = "button"; rb.style.marginTop = "8px";
-          rb.addEventListener("click", function () { cache = null; if (lastD) onResults(lastD); }); warn.appendChild(document.createElement("br")); warn.appendChild(rb);
+          warn.appendChild(window.VaviRecheck(function () { cache = null; if (lastD) onResults(lastD); }));
           card.hidden = false; card.insertBefore(warn, card.firstChild);
           return;
         }
@@ -4690,8 +4713,8 @@ summary { cursor: pointer; font-weight: 600; min-height: 44px; display: flex; al
   function rs(n) { return "Rs " + Math.round(n).toLocaleString("en-IN"); }
   function hide() { card.hidden = true; card.textContent = ""; }
   function note(cls, text, retry) {
-    card.hidden = false; card.textContent = ""; card.appendChild(el("div", "note " + cls, text));
-    if (retry) { var b = el("button", "btn sm ghost", cls === "warn" ? "Try again" : "Check again"); b.type = "button"; b.style.marginTop = "8px"; b.addEventListener("click", function () { cache = null; if (lastD) onResults(lastD); }); card.appendChild(b); }
+    card.hidden = false; card.textContent = ""; var n = el("div", "note " + cls, text); card.appendChild(n);
+    if (retry) n.appendChild(window.VaviRecheck(function () { cache = null; if (lastD) onResults(lastD); }));
   }
 
   function show(d, list) {
@@ -4724,9 +4747,7 @@ summary { cursor: pointer; font-weight: 600; min-height: 44px; display: flex; al
       if (window.VaviHistoryButton) it.appendChild(window.VaviHistoryButton(it, { orderNo: (h.c.orderNos || [])[0], name: h.c.name, pincode: h.c.pincode }));
       box.appendChild(it);
     });
-    var again = el("button", "btn sm ghost", "Check again"); again.type = "button"; again.style.marginTop = "8px";
-    again.addEventListener("click", function () { cache = null; if (lastD) onResults(lastD); });
-    box.appendChild(again);
+    box.appendChild(window.VaviRecheck(function () { cache = null; if (lastD) onResults(lastD); }));
     card.appendChild(box);
   }
 
@@ -4756,8 +4777,7 @@ summary { cursor: pointer; font-weight: 600; min-height: 44px; display: flex; al
           show(d, old.customers);
           var when = new Date(old.ts).toLocaleString("en-IN", { day: "numeric", month: "short", hour: "numeric", minute: "2-digit" });
           var warn = el("div", "note warn", "Could not reach the sheet, so this used the loyal list saved on this phone (" + when + ").");
-          var rb = el("button", "btn sm ghost", "Try again"); rb.type = "button"; rb.style.marginTop = "8px";
-          rb.addEventListener("click", function () { cache = null; if (lastD) onResults(lastD); }); warn.appendChild(document.createElement("br")); warn.appendChild(rb);
+          warn.appendChild(window.VaviRecheck(function () { cache = null; if (lastD) onResults(lastD); }));
           card.hidden = false; card.insertBefore(warn, card.firstChild);
           return;
         }
@@ -4800,7 +4820,45 @@ summary { cursor: pointer; font-weight: 600; min-height: 44px; display: flex; al
     lsSet("vavi_gift_tier", ""); lsSet("vavi_fraud_pct", ""); lsSet("vavi_ret_min", ""); lsSet("vavi_tier_gold", ""); lsSet("vavi_tier_silver", ""); lsSet("vavi_tier_bronze", ""); fill(); say("Back to the standard values (gift alert at Gold, 70%, high returns 2).");
     window.dispatchEvent(new CustomEvent("vavi:prefs"));
   });
-  document.getElementById("tab-set").addEventListener("click", fill);
+  /* ---- the same numbers on every phone: saved here at once, uploaded to the sheet in the background (retries by itself) ---- */
+  var SHC = window.VaviSheet, PEND = "vavi_checks_pending", syncTimer = 0, tries = 0, syncEl = document.getElementById("pref-sync"), lastPull = 0;
+  function syncSay(t) { if (syncEl) syncEl.textContent = t; }
+  function cur() { return { gold: tv("vavi_tier_gold", 10), silver: tv("vavi_tier_silver", 5), bronze: tv("vavi_tier_bronze", 3), ret: getRM(), pct: getPct(), gift: giftTier() }; }
+  function applyRemote(s) {
+    lsSet("vavi_tier_gold", +s.gold === 10 ? "" : String(s.gold)); lsSet("vavi_tier_silver", +s.silver === 5 ? "" : String(s.silver)); lsSet("vavi_tier_bronze", +s.bronze === 3 ? "" : String(s.bronze));
+    lsSet("vavi_ret_min", +s.ret === 2 ? "" : String(s.ret)); lsSet("vavi_fraud_pct", +s.pct === DEF_PCT ? "" : String(s.pct)); lsSet("vavi_gift_tier", s.gift === "silver" || s.gift === "bronze" ? s.gift : "");
+    fill(); window.dispatchEvent(new CustomEvent("vavi:prefs"));
+  }
+  function push() {
+    if (syncTimer || !SHC || !SHC.connected()) return;
+    var p = lsGet(PEND); if (!p) return;
+    var payload; try { payload = JSON.parse(p); } catch (e) { lsSet(PEND, ""); return; }
+    syncSay("Uploading to the sheet …");
+    SHC.call("settings_save", { settings: payload }, { tries: 2 }).then(function () {
+      tries = 0; if (lsGet(PEND) === p) { lsSet(PEND, ""); syncSay("Saved in the sheet. Every phone uses these numbers."); }
+    }).catch(function (e) {
+      if (/must be/i.test(e.message || "")) { lsSet(PEND, ""); syncSay("The sheet did not accept these numbers: " + e.message); return; }
+      tries++; syncSay("Saved on this phone. Waiting to upload to the sheet; it will keep trying by itself.");
+      syncTimer = setTimeout(function () { syncTimer = 0; push(); }, Math.min(300000, 20000 * Math.pow(2, Math.min(tries, 4))));
+    });
+  }
+  function queue() { lsSet(PEND, JSON.stringify(cur())); push(); }
+  function pull(force) {
+    if (!SHC || !SHC.connected() || lsGet(PEND)) { push(); return; }
+    if (!force && Date.now() - lastPull < 300000) return;
+    lastPull = Date.now();
+    SHC.call("settings_get", {}, { tries: 1 }).then(function (r) {
+      if (!r || !r.settings) { queue(); return; }              // the sheet has none yet: this phone's numbers become the standard
+      var a = JSON.stringify(r.settings), b = JSON.stringify(cur());
+      var same = ["gold", "silver", "bronze", "ret", "pct", "gift"].every(function (k) { return String(r.settings[k]) === String(cur()[k]); });
+      if (!same) { applyRemote(r.settings); syncSay("Updated from the sheet."); }
+    }).catch(function () { /* quiet: the numbers on this phone keep working */ });
+  }
+  document.getElementById("pref-save").addEventListener("click", function () { setTimeout(function () { if (!/Nothing was changed/.test(msg.textContent)) queue(); }, 0); });
+  document.getElementById("pref-reset").addEventListener("click", function () { setTimeout(queue, 0); });
+  document.getElementById("tab-set").addEventListener("click", function () { fill(); pull(true); });
+  document.addEventListener("visibilitychange", function () { if (!document.hidden) pull(false); });
+  setTimeout(function () { pull(true); }, 3500);
   fill();
 })();
 
@@ -5254,7 +5312,7 @@ summary { cursor: pointer; font-weight: 600; min-height: 44px; display: flex; al
 // App version and "new version available" notice (standalone page only). The page checks its own address for a newer build.
 (function () {
   if (window.claude && window.claude.use) return;
-  var VAVI_APP_VERSION="28 Nov 2026, 15:10";
+  var VAVI_APP_VERSION="28 Nov 2026, 23:59"; window.VaviAppVersion = VAVI_APP_VERSION;
   function $(id) { return document.getElementById(id); }
   function el(tag, cls, text) { var n = document.createElement(tag); if (cls) n.className = cls; if (text !== undefined) n.textContent = text; return n; }
   var banner = $("upd-banner"), host = $("ver-card"), lastCheck = 0, newVer = "", showVn = function () {};
@@ -6230,7 +6288,7 @@ if (typeof module !== 'undefined' && module.exports) module.exports = api; else 
     var isToday = data.date === today(), word = isToday ? "today" : "on " + dmy(data.date);
     var list = data.customers.map(function (c) { return { c: c, tags: tagsFor(c) }; });
     var multi = list.filter(function (x) { return x.c.count >= 2; }).length, tagged = list.filter(function (x) { return x.tags.some(isAlert); }).length;
-    sumEl.textContent = list.length + " customers · " + data.namedOrders + " sub orders " + word + " · " + multi + " with 2 or more orders · " + tagged + " with a tag" + (data.unnamed ? " · " + data.unnamed + " orders have no name saved" : "");
+    sumEl.textContent = list.length + " customers · " + data.namedOrders + " sub orders " + word + " · " + multi + " with 2 or more orders · " + tagged + " needing attention" + (data.unnamed ? " · " + data.unnamed + " orders have no name saved" : "");
     var shown = onlyIn.checked ? list.filter(function (x) { return x.c.count >= 2 || x.tags.some(isAlert); }) : list;
     if (!shown.length) host.appendChild(el("p", "muted", onlyIn.checked ? "No customer needs attention " + word + "." : "No orders " + word + " in the sheet yet."));
     shown.forEach(function (x) {
@@ -6372,6 +6430,66 @@ if (typeof module !== 'undefined' && module.exports) module.exports = api; else 
   Array.prototype.forEach.call(host.querySelectorAll("section.set-fold"), function (sec) {
     sec.addEventListener("keydown", function (e) { if ((e.key === "Enter" || e.key === " ") && e.target === sec.firstElementChild) { e.preventDefault(); e.target.click(); } });
   });
+})();
+</script>
+<script>
+// Settings > Health check: is everything in order (script and app match, payment months saved, size of the Orders tab, backup)
+(function () {
+  var host = document.getElementById("health-card"), SH = window.VaviSheet;
+  if (!host || !SH) return;
+  var EXPECT = "28 Nov 2026, 23:59", KEY = "vavi_health";
+  function el(t, c, x) { var e = document.createElement(t); if (c) e.className = c; if (x != null) e.textContent = x; return e; }
+  var MN = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
+  function monthName(m) { var x = /^(\d{4})-(\d{2})/.exec(String(m || "")); return x ? MN[+x[2] - 1] + " " + x[1] : String(m || ""); }
+  function dmy(d) { return /^\d{4}-\d{2}-\d{2}/.test(d) ? d.slice(0, 10).split("-").reverse().join("-") : d; }
+  function ts(s) { var t = Date.parse(String(s).replace(",", "")); return isNaN(t) ? 0 : t; }
+  host.appendChild(el("h2", "", "Health check"));
+  host.appendChild(el("p", "help", "A quick look that everything is in order. Green is fine, amber is worth a look, red needs action."));
+  var list = el("div", "stack"); list.style.gap = "0"; host.appendChild(list);
+  var when = el("p", "help", ""); host.appendChild(when);
+  var btn = el("button", "btn ghost", "Check now"); btn.type = "button"; host.appendChild(btn);
+  function row(level, title, detail) {
+    var r = el("div", "hc-row"); r.appendChild(el("span", "hc-dot hc-" + level, level === "ok" ? "✓" : level === "warn" ? "!" : "✕"));
+    var t = el("div", ""); t.appendChild(el("b", "", title)); t.appendChild(el("div", "hc-d", detail)); r.appendChild(t); list.appendChild(r);
+  }
+  function render(r, at, err) {
+    list.textContent = "";
+    var app = window.VaviAppVersion || "";
+    if (err === "old") row("bad", "Script and app", "The sheet script is older than this app. Paste the latest Vavi_Sheet_Script.txt in Apps Script, then Deploy > Manage deployments > pencil > New version > Deploy. If you got this script from another chat, ask that chat to start from the latest script and keep the SCRIPT_VERSION line unchanged, or bring that script here.");
+    else if (err) row("warn", "Script and app", "Could not reach the sheet (" + err + "). Check your internet and tap Check now.");
+    else if (r) {
+      var sv = r.scriptVersion || "";
+      if (sv === EXPECT) row("ok", "Script and app match", "Both are on the " + EXPECT + " build.");
+      else if (!sv || ts(sv) < ts(EXPECT)) row("bad", "Script is older than the app", "Script build: " + (sv || "unknown") + ". This app expects " + EXPECT + ". Paste the latest Vavi_Sheet_Script.txt and deploy a New version. If you got this script from another chat, ask that chat to start from the latest script and keep the SCRIPT_VERSION line unchanged, or bring that script here.");
+      else row("bad", "App is older than the script", "Script build: " + sv + ". Open Settings > App version > Update now.");
+      var ms = r.months || [];
+      if (!ms.length) row("warn", "Payment months saved", "None yet. Badges show “not updated yet” until you save a month in Settlements.");
+      else {
+        var last = ms[ms.length - 1], n = new Date(), pm = n.getFullYear() + "-" + ("0" + (n.getMonth())).slice(-2);
+        if (n.getMonth() === 0) pm = (n.getFullYear() - 1) + "-12";
+        row(String(last).slice(0, 7) >= pm ? "ok" : "warn", "Last payment month saved: " + monthName(last), (r.paidThrough ? "Payments up to " + dmy(r.paidThrough) + ". " : "") + ms.length + (ms.length === 1 ? " month" : " months") + " saved in total.");
+      }
+      if (r.ordersRows != null) {
+        var pc = Math.round(r.ordersRows * 100 / (r.ordersLimit || 60000));
+        row(pc >= 80 ? "warn" : "ok", "Orders on the sheet", r.ordersRows.toLocaleString("en-IN") + " of " + (r.ordersLimit || 60000).toLocaleString("en-IN") + " rows (" + pc + "%). Old orders move to the archive by themselves at " + (r.ordersLimit || 60000).toLocaleString("en-IN") + ".");
+      }
+      row(r.lastBackup ? "ok" : "warn", "Last backup", r.lastBackup ? String(r.lastBackup) : "No backup recorded yet. It runs monthly by itself.");
+    }
+    when.textContent = (app ? "App build " + app + ". " : "") + (at ? "Checked at " + new Date(at).toLocaleTimeString("en-IN", { hour: "numeric", minute: "2-digit" }) + "." : "");
+  }
+  var busy = false;
+  function run() {
+    if (busy) return; busy = true; btn.disabled = true;
+    if (!SH.connected()) { render(null, 0, "sheet not connected"); busy = false; btn.disabled = false; return; }
+    SH.call("health", {}, { tries: 2 }).then(function (r) {
+      var at = Date.now(); try { localStorage.setItem(KEY, JSON.stringify({ r: r, at: at })); } catch (e) {} render(r, at);
+    }).catch(function (e) { render(null, Date.now(), /unknown|action/i.test(e.message || "") ? "old" : (e.message || "error")); })
+      .then(function () { busy = false; btn.disabled = false; });
+  }
+  var sv = null; try { sv = JSON.parse(localStorage.getItem(KEY) || "null"); } catch (e) {}
+  if (sv && sv.r) render(sv.r, sv.at); else render(null, 0, "not checked yet");
+  btn.addEventListener("click", run);
+  var tab = document.getElementById("tab-set"); if (tab) tab.addEventListener("click", function () { setTimeout(run, 400); });
 })();
 </script>
 <script>

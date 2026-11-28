@@ -2446,6 +2446,13 @@ summary { cursor: pointer; font-weight: 600; min-height: 44px; display: flex; al
   </div>
 
   <div id="fraud-view" class="stack" hidden>
+  <div style="display:flex;gap:8px"><button class="btn" id="frt-report" type="button" style="flex:1">Report fraud</button><button class="btn ghost" id="frt-list" type="button" style="flex:1">Fraud list</button></div>
+  <section class="card" id="fraud-list" aria-labelledby="h-fl" hidden>
+    <h2 id="h-fl">Fraud list</h2>
+    <p class="help" id="fl-sub">The 20 most recent fraud orders you reported.</p>
+    <button class="btn sm ghost" id="fl-refresh" type="button">Refresh</button>
+    <div id="fl-items" class="stack" style="gap:10px;margin-top:10px"></div>
+  </section>
   <section class="card" id="fraud-report" aria-labelledby="h-fr">
     <h2 id="h-fr">Report fraud</h2>
     <p class="help">Type or paste an order ID. The tool finds the customer in your master sheet. Add it to the fraud list with a reason, and every new label is checked against the list.</p>
@@ -4237,6 +4244,50 @@ summary { cursor: pointer; font-weight: 600; min-height: 44px; display: flex; al
     }
   };
 
+
+  /* ---- Fraud list: the 20 most recent fraud orders you reported (opens from the Report fraud page) ---- */
+  (function () {
+    var tR = $("frt-report"), tL = $("frt-list"), repSec = $("fraud-report"), listSec = $("fraud-list"), host = $("fl-items"), sub = $("fl-sub"), rb = $("fl-refresh"), KEY = "vavi_fraud_view", busy = false;
+    if (!tR || !tL || !listSec || !host) return;
+    function dmy(d) { return /^\d{4}-\d{2}-\d{2}$/.test(d) ? d.split("-").reverse().join("-") : (d || "–"); }
+    function render(all, at, err) {
+      host.textContent = "";
+      var arr = (all || []).filter(function (x) { return x.type !== "returns"; }).map(function (x, i) { return { x: x, i: i }; });
+      arr.sort(function (a, b) { return a.x.date < b.x.date ? 1 : a.x.date > b.x.date ? -1 : b.i - a.i; });   // newest day first; on the same day the later report first
+      var top = arr.slice(0, 20);
+      sub.textContent = (arr.length ? "Latest " + top.length + " of " + arr.length + " fraud orders you reported" : "The 20 most recent fraud orders you reported.") + (at ? " · updated " + new Date(at).toLocaleTimeString("en-IN", { hour: "numeric", minute: "2-digit" }) : "") + (err ? " · could not refresh: " + err : "");
+      if (!top.length) host.appendChild(el("p", "muted", err ? "Could not load the fraud list yet." : "No fraud orders reported yet."));
+      top.forEach(function (o) {
+        var x = o.x, row = el("div", "dc-row dc-fraud"), t = el("div", "dc-top");
+        t.appendChild(el("b", "", x.name || "(no name saved)")); t.appendChild(el("span", "dc-n", dmy(x.date))); row.appendChild(t);
+        row.appendChild(el("div", "dc-addr", (x.address || "") + (x.pincode && String(x.address || "").indexOf(x.pincode) < 0 ? " – " + x.pincode : "")));
+        row.appendChild(el("div", "dc-prod", "Reason: " + (x.reason || "–")));
+        row.appendChild(el("small", "dc-nos", [x.orderNo, x.courier, x.sku, x.payment, x.amount ? "Rs " + Math.round(x.amount) : ""].filter(Boolean).join(" · ")));
+        row.appendChild(window.VaviBadges.attach({ orderNo: x.orderNo, name: x.name, address: x.address, pincode: x.pincode }));
+        row.appendChild(historyButton(row, { orderNo: x.orderNo, name: x.name, address: x.address, pincode: x.pincode }));
+        host.appendChild(row);
+      });
+    }
+    function load() {
+      var sv = null; try { sv = JSON.parse(localStorage.getItem(KEY) || "null"); } catch (x) {}
+      if (sv && sv.list) render(sv.list, sv.at); else { host.textContent = "Loading …"; }
+      if (busy) return; busy = true; rb.disabled = true;
+      SH.call("fraud_list", {}, { tries: 3 }).then(function (r) {
+        var at = Date.now(), list = r.frauds || [];
+        try { localStorage.setItem(KEY, JSON.stringify({ at: at, list: list })); } catch (x) {}
+        render(list, at);
+      }).catch(function (e) { render(sv && sv.list, sv && sv.at, e.message); }).then(function () { busy = false; rb.disabled = false; });
+    }
+    function showTab(list) {
+      listSec.hidden = !list; repSec.hidden = list;
+      tL.className = list ? "btn" : "btn ghost"; tR.className = list ? "btn ghost" : "btn";
+      if (list) load();
+    }
+    tR.addEventListener("click", function () { showTab(false); });
+    tL.addEventListener("click", function () { showTab(true); });
+    rb.addEventListener("click", load);
+  })();
+
   // "Report as fraud" under any customer: the reason is compulsory
   window.VaviFraudReport = function (host, rec, row) {
     var wrap = el("div", "fr-inline"), open = false, form = null;
@@ -5203,7 +5254,7 @@ summary { cursor: pointer; font-weight: 600; min-height: 44px; display: flex; al
 // App version and "new version available" notice (standalone page only). The page checks its own address for a newer build.
 (function () {
   if (window.claude && window.claude.use) return;
-  var VAVI_APP_VERSION="28 Nov 2026, 14:20";
+  var VAVI_APP_VERSION="28 Nov 2026, 15:10";
   function $(id) { return document.getElementById(id); }
   function el(tag, cls, text) { var n = document.createElement(tag); if (cls) n.className = cls; if (text !== undefined) n.textContent = text; return n; }
   var banner = $("upd-banner"), host = $("ver-card"), lastCheck = 0, newVer = "", showVn = function () {};

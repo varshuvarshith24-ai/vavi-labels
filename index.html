@@ -2469,9 +2469,9 @@ summary { cursor: pointer; font-weight: 600; min-height: 44px; display: flex; al
       <div class="field"><label for="pref-loyal">Gift alert: remind me to send a gift to customers who reached this level before</label><select id="pref-loyal"><option value="gold">Gold (standard)</option><option value="silver">Silver</option><option value="bronze">Bronze</option></select></div>
       <div class="field"><label for="pref-fraud">Fraud check: show a label when it matches a fraud record by at least this percent</label><input id="pref-fraud" type="text" inputmode="numeric" autocomplete="off"></div>
       <div class="field"><label for="pref-retmin">High-returns check: flag a customer who has returned at least this many orders</label><input id="pref-retmin" type="text" inputmode="numeric" autocomplete="off"></div>
-      <div class="field"><label for="pref-gold">Gold customer: this many orders or more (all orders of that customer)</label><input id="pref-gold" type="text" inputmode="numeric" autocomplete="off"></div>
-      <div class="field"><label for="pref-silver">Silver customer: this many orders or more</label><input id="pref-silver" type="text" inputmode="numeric" autocomplete="off"></div>
-      <div class="field"><label for="pref-bronze">Bronze customer: this many orders or more</label><input id="pref-bronze" type="text" inputmode="numeric" autocomplete="off"></div>
+      <div class="field"><label for="pref-gold">Loyal badge, gold level: this many orders or more (all orders of that customer)</label><input id="pref-gold" type="text" inputmode="numeric" autocomplete="off"></div>
+      <div class="field"><label for="pref-silver">Loyal badge, silver level: this many orders or more</label><input id="pref-silver" type="text" inputmode="numeric" autocomplete="off"></div>
+      <div class="field"><label for="pref-bronze">Loyal badge, bronze level: this many orders or more</label><input id="pref-bronze" type="text" inputmode="numeric" autocomplete="off"></div>
       <p class="help">Standard values are 10 orders and 70%. A higher percentage means fewer, surer fraud matches. A lower one shows more possible matches. High returns standard: 2 returned orders. RTO is not counted.</p>
       <div class="row" style="justify-content:flex-start;gap:8px"><button class="btn" id="pref-save" type="button">Save</button><button class="btn ghost" id="pref-reset" type="button">Reset to standard</button></div>
       <p class="msg" id="pref-msg" role="status"></p>
@@ -4167,6 +4167,7 @@ summary { cursor: pointer; font-weight: 600; min-height: 44px; display: flex; al
 
   /* ---- Customer badges (Fraud / High returns / Gold-Silver-Bronze / All paid) and "Report as fraud" from anywhere ---- */
   function tiers() { return { g: lsn("vavi_tier_gold", 2, 1000, 10), s: lsn("vavi_tier_silver", 2, 1000, 5), b: lsn("vavi_tier_bronze", 2, 1000, 3) }; }
+  function giftMin() { var g = ""; try { g = localStorage.getItem("vavi_gift_tier") || ""; } catch (x) {} var T = tiers(); return g === "silver" ? T.s : g === "bronze" ? T.b : T.g; }
   var fraudBd = null;
   function fraudsForBadge() {
     if (fraudBd && Date.now() - fraudBd.at < 600000) return Promise.resolve(fraudBd.list);
@@ -4186,11 +4187,9 @@ summary { cursor: pointer; font-weight: 600; min-height: 44px; display: flex; al
     }
     if (b && b.found) {
       if (b.returned >= retMin()) t.push({ cls: "bd-ret", text: "HIGH RETURNS · " + b.returned + " returned" });
-      if (b.orders >= T.g) t.push({ cls: "bd-gold", text: "GOLD · " + b.orders + " orders" });
-      else if (b.orders >= T.s) t.push({ cls: "bd-silver", text: "SILVER · " + b.orders + " orders" });
-      else if (b.orders >= T.b) t.push({ cls: "bd-bronze", text: "BRONZE · " + b.orders + " orders" });
-      else t.push({ cls: "bd-few", text: b.orders === 1 ? "1 ORDER · first time" : b.orders + " ORDERS" });
-      if (b.orders >= 2 && b.returned + (b.rto || 0) === 0 && b.paid >= 2) t.push({ cls: "bd-ok", text: "ALL PAID · no returns" });
+      var lv = b.orders >= T.g ? "gold" : b.orders >= T.s ? "silver" : b.orders >= T.b ? "bronze" : "";
+      if (lv) t.push({ cls: "bd-" + lv, text: "LOYAL · " + b.orders + " orders" + (b.orders >= giftMin() ? " · GIFT" : "") });
+      if (!t.length || !t.some(function (x) { return x.cls === "bd-fraud" || x.cls === "bd-ret"; })) if (b.orders >= 2 && b.returned + (b.rto || 0) === 0 && b.paid >= 2) t.push({ cls: "bd-ok", text: "ALL PAID · no returns" });
     }
     return t;
   }
@@ -4312,6 +4311,7 @@ summary { cursor: pointer; font-weight: 600; min-height: 44px; display: flex; al
       checks.push(cb); head.appendChild(cb);
       var t = el("span"); t.appendChild(el("b", "", m.pct + "% match")); t.appendChild(document.createTextNode(isRet ? " · HIGH RETURNS" : " · FRAUD")); t.appendChild(document.createTextNode(" · " + m.row.courier + " · " + (m.row.sku || "") + " · AWB " + m.row.awb));
       head.appendChild(t); item.appendChild(head);
+      if (window.VaviBadges) item.appendChild(window.VaviBadges.attach({ orderNo: m.row.orderNo, name: m.row.customerName, address: m.row.customerAddress, pincode: m.row.pincode }));
       var cols = el("div", "fm-cols");
       var reason = el("div", "fm-reason", isRet ? (m.fraud.returned + " returned of " + m.fraud.orders + " orders (" + m.fraud.pct + "%)") : "Reason: " + (m.fraud.reason || "–"));
       cols.appendChild(col(isRet ? "fm-left fm-left-ret" : "fm-left", isRet ? "High returns (your database)" : "In fraud list", m.fraud.name, m.fraud.address, m.matchA, reason));
@@ -4667,6 +4667,7 @@ summary { cursor: pointer; font-weight: 600; min-height: 44px; display: flex; al
       var it = el("div", "lc"), top = el("div", "top"); top.style.cssText = "display:flex;justify-content:space-between;gap:8px;font-weight:600";
       top.appendChild(el("span", "", h.c.name)); top.appendChild(el("span", "", h.prev + " earlier orders"));
       it.appendChild(top);
+      if (window.VaviBadges) it.appendChild(window.VaviBadges.attach({ orderNo: (h.c.orderNos || [])[0], name: h.c.name, address: "", pincode: h.c.pincode }));
       it.appendChild(el("small", "", "Earlier total " + rs(h.c.value) + " · first order " + h.c.first.split("-").reverse().join("-") + " · pincode " + h.c.pincode));
       h.rows.forEach(function (r) { it.appendChild(el("small", "", "In these labels: " + r.courier + " · " + (r.sku || "") + " · AWB " + r.awb)); });
       if (window.VaviHistoryButton) it.appendChild(window.VaviHistoryButton(it, { orderNo: (h.c.orderNos || [])[0], name: h.c.name, pincode: h.c.pincode }));
@@ -5202,7 +5203,7 @@ summary { cursor: pointer; font-weight: 600; min-height: 44px; display: flex; al
 // App version and "new version available" notice (standalone page only). The page checks its own address for a newer build.
 (function () {
   if (window.claude && window.claude.use) return;
-  var VAVI_APP_VERSION="28 Nov 2026, 04:15";
+  var VAVI_APP_VERSION="28 Nov 2026, 14:20";
   function $(id) { return document.getElementById(id); }
   function el(tag, cls, text) { var n = document.createElement(tag); if (cls) n.className = cls; if (text !== undefined) n.textContent = text; return n; }
   var banner = $("upd-banner"), host = $("ver-card"), lastCheck = 0, newVer = "", showVn = function () {};
@@ -6152,14 +6153,19 @@ if (typeof module !== 'undefined' && module.exports) module.exports = api; else 
       var th = num("vavi_fraud_pct", 50, 100, 70), mr = num("vavi_ret_min", 2, 50, 2);
       var fr = tagData.frauds.filter(function (x) { return x.type !== "returns" || x.returned >= mr; });
       var m = window.VaviFraud.findMatches([{ awb: "x", customerName: c.name, customerAddress: c.address }], fr, th)[0];
-      if (m) t.unshift(m.fraud.type === "returns" ? { cls: "dc-t-ret", text: "High returns · " + m.pct + "% match (" + m.fraud.returned + " returned)" } : { cls: "dc-t-fraud", text: "Fraud list · " + m.pct + "% match" });
+      if (m) t.unshift(m.fraud.type === "returns" ? { cls: "dc-t-ret", hide: 1, text: "High returns" } : { cls: "dc-t-fraud", hide: 1, text: "Fraud list" });
     }
     var mine = {}; c.orders.forEach(function (o) { mine[o.orderNo] = 1; });
     tagData.loyal.forEach(function (l) {
       if (t.some(function (x) { return x.cls === "dc-t-loy"; })) return;
       var inDay = (l.orderNos || []).filter(function (n) { return mine[n]; }).length;
-      if (inDay && l.orders - inDay >= tagData.loyalMin) t.push({ cls: "dc-t-loy", text: "Gift alert · " + (l.orders - inDay) + " other orders" });
+      if (inDay && l.orders - inDay >= tagData.loyalMin) t.push({ cls: "dc-t-loy", hide: 1, text: "Gift" });
     });
+    var bi = (data && data.badges || [])[data.customers.indexOf(c)];       // the sheet's numbers decide gift / high returns too, so the filter and the badge always agree
+    if (bi && bi.found) {
+      if (!t.some(function (x) { return x.cls === "dc-t-loy"; }) && bi.orders >= (window.VaviLoyalMin ? window.VaviLoyalMin() : 10)) t.push({ cls: "dc-t-loy", hide: 1, text: "Gift" });
+      if (!t.some(function (x) { return x.cls === "dc-t-ret" || x.cls === "dc-t-fraud"; }) && bi.returned >= num("vavi_ret_min", 2, 50, 2)) t.push({ cls: "dc-t-ret", hide: 1, text: "High returns" });
+    }
     var kd = kindMap()[(c.orders[0] || {}).orderNo];
     if (kd) t.push(kd === "repeat" ? { cls: "nr-t-rep", text: "Repeat customer" } : { cls: "nr-t-new", text: "New customer" });
     if (c.count >= 2) t.push({ cls: "dc-t-multi", text: c.count + " orders today" });
@@ -6179,7 +6185,8 @@ if (typeof module !== 'undefined' && module.exports) module.exports = api; else 
     shown.forEach(function (x) {
       var c = x.c, row = el("div", "dc-row" + (x.tags.some(function (t) { return t.cls === "dc-t-fraud"; }) ? " dc-fraud" : ""));
       var top = el("div", "dc-top"); top.appendChild(el("b", "", c.name)); top.appendChild(el("span", "dc-n", c.count + (c.count === 1 ? " sub order" : " sub orders"))); row.appendChild(top);
-      if (x.tags.length) { var tg = el("div", "dc-tags"); x.tags.forEach(function (t) { tg.appendChild(el("span", "dc-tag " + t.cls, t.text)); }); row.appendChild(tg); }
+      var vis = x.tags.filter(function (t) { return !t.hide; });
+      if (vis.length) { var tg = el("div", "dc-tags"); vis.forEach(function (t) { tg.appendChild(el("span", "dc-tag " + t.cls, t.text)); }); row.appendChild(tg); }
       row.appendChild(el("div", "dc-addr", c.address + (c.address.indexOf(c.pincode) < 0 ? " – " + c.pincode : "")));
       if (c.names && c.names.length) row.appendChild(el("small", "", "Name also written as: " + c.names.join(" / ")));
       row.appendChild(el("div", "dc-prod", Object.keys(c.skus).map(function (k) { return k + " × " + c.skus[k]; }).join(" · ") + " · Rs " + Math.round(c.value).toLocaleString("en-IN")));

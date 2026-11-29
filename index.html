@@ -2204,6 +2204,22 @@ summary { cursor: pointer; font-weight: 600; min-height: 44px; display: flex; al
 .note:has(> .vrk) { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
 .note > .vrk, .vrk { margin: 0 0 0 auto; flex: none; }
 .gets:empty, .msg:empty, .muted:empty { display: none; }
+
+.im-grid { display: grid; grid-template-columns: repeat(9, 1fr); grid-auto-rows: 1fr; gap: 3px; margin: 8px 0; }
+.im-t { font: inherit; display: flex; flex-direction: column; align-items: center; justify-content: center; min-width: 0; min-height: 40px; padding: 2px 0; border: 1px solid rgba(0,0,0,0.25); border-radius: 6px; cursor: pointer; color: #10231f; line-height: 1.1; }
+.im-a { font-size: 0.68rem; font-weight: 800; } .im-n { font-size: 0.66rem; }
+.im-l0 { background: transparent; border: 1px dashed rgba(120,120,120,0.7); color: inherit; opacity: 0.8; }
+i.im-l0 { display: inline-block; width: 14px; height: 14px; border-radius: 3px; border: 1px dashed rgba(120,120,120,0.7); background: transparent; }
+.im-l1 { background: #d3f0ea; } .im-l2 { background: #99dacf; } .im-l3 { background: #5fbfb0; }
+.im-l4 { background: #1f8f82; color: #fff; } .im-l5 { background: #0b5e56; color: #fff; }
+.im-sel { outline: 3px solid #b86e00; outline-offset: 1px; }
+.im-legend { display: flex; align-items: center; gap: 4px; font-size: 0.75rem; flex-wrap: wrap; }
+.im-legend i { display: inline-block; width: 14px; height: 14px; border-radius: 3px; }
+.ska-panel { background-color: var(--surface); color: var(--ink); border: 1px solid var(--line); border-radius: 10px; padding: 8px 12px; display: flex; flex-direction: column; gap: 4px; margin-top: 6px; }
+.ska-panel .btn { align-self: flex-start; }
+.ska-sum { font-size: 0.85rem; opacity: 0.85; margin-left: auto; margin-right: 10px; white-space: nowrap; }
+.ska-h { margin: 12px 0 4px; font-size: 0.95rem; }
+.ska-sz { display: block; margin: -4px 0 4px 6px; opacity: 0.85; }
 </style>
 </head>
 <body>
@@ -2359,7 +2375,10 @@ summary { cursor: pointer; font-weight: 600; min-height: 44px; display: flex; al
       </div></details>
       <details class="card fold" id="f-states" open><summary><h2 id="h-states">Orders by state</h2></summary><div class="fold-body">
         <p class="sub" id="sub-states"></p>
+        <div class="cu-chips" id="st-toggle" role="group" aria-label="View"><button type="button" data-v="list">List</button><button type="button" data-v="map">Map</button></div>
         <div class="stack" id="states" style="gap:10px"></div>
+        <div id="states-map" hidden></div>
+        <div class="ska-panel" id="states-panel" hidden></div>
         <p class="muted" id="note-states">State comes from the pincode.</p>
       </div></details>
       <details class="card fold" id="f-rep" open><summary><h2 id="h-rep">Repeat customers</h2></summary><div class="fold-body">
@@ -2463,6 +2482,14 @@ summary { cursor: pointer; font-weight: 600; min-height: 44px; display: flex; al
     </section>
   </div>
 
+  <div id="ska-view" class="stack" hidden>
+    <section class="card">
+      <h2>SKU analysis</h2>
+      <div class="rep-bar"><p class="sub" id="ska-sub"></p><button class="btn ghost sm" id="ska-refresh" type="button">Refresh</button></div>
+      <div class="cu-chips" id="ska-period" role="group" aria-label="Period"><button type="button" data-v="all">All time</button><button type="button" data-v="month">This month</button><button type="button" data-v="30">Last 30 days</button></div>
+    </section>
+    <div class="stack" id="ska-body"></div>
+  </div>
   <div id="fraud-view" class="stack" hidden>
   <div style="display:flex;gap:8px"><button class="btn" id="frt-report" type="button" style="flex:1">Report fraud</button><button class="btn ghost" id="frt-list" type="button" style="flex:1">Fraud list</button></div>
   <section class="card" id="fraud-list" aria-labelledby="h-fl" hidden>
@@ -3495,12 +3522,12 @@ summary { cursor: pointer; font-weight: 600; min-height: 44px; display: flex; al
   window.VaviSheet = { call: call, connected: connected, log: function () { try { return JSON.parse(lsGet(LS_LOG) || "[]"); } catch (e) { return []; } } };
 
   /* -------------------------------------------------------------- tabs/views */
-  var views = { labels: $("view-labels"), dash: $("view-dash"), set: $("sheet-settings"), skus: $("sku-view"), theme: $("theme-view"), profit: $("view-profit"), search: $("search-view"), home: $("view-home"), fraud: $("fraud-view") };
+  var views = { labels: $("view-labels"), dash: $("view-dash"), set: $("sheet-settings"), skus: $("sku-view"), theme: $("theme-view"), profit: $("view-profit"), search: $("search-view"), home: $("view-home"), fraud: $("fraud-view"), sku: $("ska-view") };
   var tabs = { labels: $("tab-labels"), dash: $("tab-dash"), profit: $("tab-profit"), set: $("tab-set"), search: $("tab-search") };
   tabs.set.hidden = false; tabs.profit.hidden = false; tabs.search.hidden = false;   // the old tab row stays hidden: the Home page replaces it
   var lastView = "labels", curView = "labels";
   function layout() { return lsGet("vavi_layout") === "default" ? "default" : "tiles"; }
-  var BACKPAGES = { labels: 1, dash: 1, profit: 1, fraud: 1, search: 1 };
+  var BACKPAGES = { labels: 1, dash: 1, profit: 1, fraud: 1, search: 1, sku: 1 };
   function chrome(name) {
     var tiles = layout() === "tiles";
     $("tabs").hidden = tiles;
@@ -3509,7 +3536,8 @@ summary { cursor: pointer; font-weight: 600; min-height: 44px; display: flex; al
   }
   function show(name) {
     if (name === "home" && layout() !== "tiles") name = "labels";
-    if (name === "fraud" && layout() !== "tiles") name = "set";   // the old layout keeps Report fraud in Settings
+    if (name === "fraud" && layout() !== "tiles") name = "set";
+    if (name === "sku" && layout() !== "tiles") name = "dash";   // the old layout has no Home page to come back to   // the old layout keeps Report fraud in Settings
     if (name !== "set" && name !== "skus" && name !== "theme" && name !== "search") lastView = name;
     curView = name;
     Object.keys(views).forEach(function (k) {
@@ -3520,6 +3548,7 @@ summary { cursor: pointer; font-weight: 600; min-height: 44px; display: flex; al
     if (name === "home") renderHome();
     if (name === "dash") openDash();
     if (name === "profit") window.dispatchEvent(new CustomEvent("vavi:profit"));
+    if (name === "sku") window.dispatchEvent(new CustomEvent("vavi:sku"));
     if (name === "set") { $("set-url").value = lsGet(LS_URL); $("set-key").value = lsGet(LS_KEY); }
     window.scrollTo(0, 0);
   }
@@ -3795,6 +3824,7 @@ summary { cursor: pointer; font-weight: 600; min-height: 44px; display: flex; al
       stEl.appendChild(row);
     });
 
+    try { if (window.VaviStatesMap) window.VaviStatesMap(s.states || {}); } catch (e) {}
     loadInsights(first, end);
 
     // table
@@ -4078,6 +4108,7 @@ summary { cursor: pointer; font-weight: 600; min-height: 44px; display: flex; al
     profit: { name: "Settlements", sub: "Monthly payments", go: "profit", ic: G('<path d="M6 4h12M6 9h12M6 4c6 0 8 2 8 5s-3 5-8 5l8 6"/>') },
     fraud: { name: "Report fraud", sub: "Add and check customers", go: "fraud", ic: G('<path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/>') },
     search: { name: "Search", sub: "Order, AWB, customer", go: "search", ic: G('<circle cx="10.5" cy="10.5" r="6.5"/><path d="M15.5 15.5L21 21"/>') },
+    sku: { name: "SKU analysis", sub: "Categories, states, months", go: "sku", ic: G('<path d="M3 3v18h18"/><path d="M7 15l4-5 3 3 5-7"/>') },
     skus: { name: "Manage SKUs", sub: "Categories and order", go: "skus", ic: G('<path d="M21 16V8l-9-5-9 5v8l9 5 9-5z"/><path d="M3.3 7L12 12l8.7-5M12 22V12"/>') }
   };
   var HOME_DEF = { tiles: ["labels", "dash", "profit", "fraud"], today: { couriers: true, value: true, week: true, bars: true } };
@@ -4086,6 +4117,7 @@ summary { cursor: pointer; font-weight: 600; min-height: 44px; display: flex; al
     var out = { tiles: HOME_DEF.tiles.slice(), today: { couriers: true, value: true, week: true, bars: true } };
     if (c && Array.isArray(c.tiles)) { var t = c.tiles.filter(function (k, i) { return TILES[k] && c.tiles.indexOf(k) === i; }); if (t.length) out.tiles = t; }
     if (c && c.today) Object.keys(out.today).forEach(function (k) { if (c.today[k] === false) out.today[k] = false; });
+    if (!lsGet("vavi_sku_tile")) { lsSet("vavi_sku_tile", "1"); if (out.tiles.indexOf("sku") < 0) { out.tiles.push("sku"); lsSet("vavi_home", JSON.stringify({ tiles: out.tiles, today: out.today })); } }   // the SKU analysis tile is added once; the pencil can hide it
     return out;
   }
   function setHome(c) { lsSet("vavi_home", JSON.stringify(c)); }
@@ -5342,7 +5374,7 @@ summary { cursor: pointer; font-weight: 600; min-height: 44px; display: flex; al
 // App version and "new version available" notice (standalone page only). The page checks its own address for a newer build.
 (function () {
   if (window.claude && window.claude.use) return;
-  var VAVI_APP_VERSION="29 Nov 2026, 19:35"; window.VaviAppVersion = VAVI_APP_VERSION;
+  var VAVI_APP_VERSION="29 Nov 2026, 19:46"; window.VaviAppVersion = VAVI_APP_VERSION;
   function $(id) { return document.getElementById(id); }
   function el(tag, cls, text) { var n = document.createElement(tag); if (cls) n.className = cls; if (text !== undefined) n.textContent = text; return n; }
   var banner = $("upd-banner"), host = $("ver-card"), lastCheck = 0, newVer = "", showVn = function () {};
@@ -5402,7 +5434,7 @@ summary { cursor: pointer; font-weight: 600; min-height: 44px; display: flex; al
   if (!host || !L) return;
   function el(tag, cls, text) { var n = document.createElement(tag); if (cls) n.className = cls; if (text !== undefined) n.textContent = text; return n; }
   var editing = false, full = null, msg = "";
-  var ALL = ["labels", "dash", "profit", "fraud", "search", "skus"];
+  var ALL = ["labels", "dash", "profit", "fraud", "search", "sku", "skus"];
   var TODAY = [["couriers", "Courier split (Delhivery, Xpress Bees)"], ["value", "Order value, COD and Prepaid"], ["week", "7-day average and best day"], ["bars", "Small bar chart of the last 7 days"]];
   var PENCIL = '<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 20h4L19 9l-4-4L4 16v4z"/><path d="M13.5 6.5l4 4"/></svg>';
   function fullList() { var v = L.getHome().tiles; return v.concat(ALL.filter(function (k) { return v.indexOf(k) < 0; })); }
@@ -6357,7 +6389,7 @@ if (typeof module !== 'undefined' && module.exports) module.exports = api; else 
 (function () {
   var host = document.getElementById("health-card"), SH = window.VaviSheet;
   if (!host || !SH) return;
-  var EXPECT = "29 Nov 2026, 19:35", KEY = "vavi_health";
+  var EXPECT = "29 Nov 2026, 19:46", KEY = "vavi_health";
   function el(t, c, x) { var e = document.createElement(t); if (c) e.className = c; if (x != null) e.textContent = x; return e; }
   var MN = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
   function monthName(m) { var x = /^(\d{4})-(\d{2})/.exec(String(m || "")); return x ? MN[+x[2] - 1] + " " + x[1] : String(m || ""); }
@@ -6410,6 +6442,212 @@ if (typeof module !== 'undefined' && module.exports) module.exports = api; else 
   if (sv && sv.r) render(sv.r, sv.at); else render(null, 0, "not checked yet");
   btn.addEventListener("click", run);
   var tab = document.getElementById("tab-set"); if (tab) tab.addEventListener("click", function () { setTimeout(run, 400); });
+})();
+</script>
+<script>
+// India tile map + SKU analysis page + the Dashboard "Orders by state" List / Map toggle
+(function () {
+  function el(t, c, x) { var e = document.createElement(t); if (c) e.className = c; if (x != null) e.textContent = x; return e; }
+  function ls(k) { try { return localStorage.getItem(k); } catch (e) { return null; } }
+  function lsSet(k, v) { try { localStorage.setItem(k, v); } catch (e) {} }
+  function rs(n) { return "Rs " + Math.round(n || 0).toLocaleString("en-IN"); }
+  function pct(a, b) { return b ? Math.round(a / b * 100) : 0; }
+  function tm(ms) { return new Date(ms).toLocaleTimeString("en-IN", { hour: "numeric", minute: "2-digit" }); }
+  function key(d) { return d.getFullYear() + "-" + ("0" + (d.getMonth() + 1)).slice(-2) + "-" + ("0" + d.getDate()).slice(-2); }
+  var MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+  function monthName(ym) { var p = ym.split("-"); return MONTHS[+p[1] - 1] + " " + p[0].slice(2); }
+
+  /* ---------------------------------------------------------------- India tile map */
+  // [name, short, column, row]: a simple tile layout that follows the shape of India
+  var GRID = [
+    ["Jammu & Kashmir", "JK", 3, 0],
+    ["Punjab", "PB", 2, 1], ["Himachal Pradesh", "HP", 3, 1], ["Uttarakhand", "UK", 4, 1],
+    ["Chandigarh", "CH", 1, 2], ["Haryana", "HR", 2, 2], ["Delhi", "DL", 3, 2], ["Uttar Pradesh", "UP", 4, 2], ["Bihar", "BR", 5, 2], ["Sikkim", "SK", 6, 2], ["Arunachal Pradesh", "AR", 8, 2],
+    ["Rajasthan", "RJ", 2, 3], ["Madhya Pradesh", "MP", 3, 3], ["Chhattisgarh", "CG", 4, 3], ["Jharkhand", "JH", 5, 3], ["West Bengal", "WB", 6, 3], ["Assam", "AS", 7, 3], ["Nagaland", "NL", 8, 3],
+    ["Gujarat", "GJ", 2, 4], ["Maharashtra", "MH", 3, 4], ["Telangana", "TG", 4, 4], ["Odisha", "OD", 5, 4], ["Meghalaya", "ML", 7, 4], ["Manipur", "MN", 8, 4],
+    ["Goa", "GA", 2, 5], ["Karnataka", "KA", 3, 5], ["Andhra Pradesh", "AP", 4, 5], ["Tripura", "TR", 7, 5], ["Mizoram", "MZ", 8, 5],
+    ["Kerala", "KL", 3, 6], ["Tamil Nadu", "TN", 4, 6], ["Andaman & Nicobar", "AN", 7, 6]
+  ];
+  var STATE_COUNT = GRID.length;
+  function level(n, max) { if (!n) return 0; var r = n / max; return r > 0.6 ? 5 : r > 0.35 ? 4 : r > 0.15 ? 3 : r > 0.05 ? 2 : 1; }
+  // host gets the map; counts = {state: orders}; opts.selected highlights one; opts.onPick(name)
+  function drawMap(host, counts, opts) {
+    opts = opts || {}; host.textContent = "";
+    var max = 0; GRID.forEach(function (g) { if ((counts[g[0]] || 0) > max) max = counts[g[0]]; });
+    var map = el("div", "im-grid"); map.setAttribute("role", "group"); map.setAttribute("aria-label", "India states");
+    GRID.forEach(function (g) {
+      var n = counts[g[0]] || 0, b = el("button", "im-t im-l" + level(n, max) + (opts.selected === g[0] ? " im-sel" : "")); b.type = "button";
+      b.style.gridColumn = String(g[2] + 1); b.style.gridRow = String(g[3] + 1);
+      b.setAttribute("aria-label", g[0] + ", " + n + (n === 1 ? " order" : " orders"));
+      b.appendChild(el("span", "im-a", g[1])); b.appendChild(el("span", "im-n", n ? String(n) : "·"));
+      b.addEventListener("click", function () { if (opts.onPick) opts.onPick(g[0]); });
+      map.appendChild(b);
+    });
+    host.appendChild(map);
+    var lg = el("div", "im-legend"); lg.appendChild(el("span", "", "No orders"));
+    var s0 = el("i", "im-l0"); lg.appendChild(s0); lg.appendChild(el("span", "", "Fewer"));
+    for (var i = 1; i <= 5; i++) lg.appendChild(el("i", "im-l" + i));
+    lg.appendChild(el("span", "", "More")); host.appendChild(lg);
+    var reached = GRID.filter(function (g) { return counts[g[0]] > 0; }).length;
+    var other = 0; Object.keys(counts).forEach(function (k) { if (!GRID.some(function (g) { return g[0] === k; })) other += counts[k]; });
+    host.appendChild(el("p", "muted", reached + " of " + STATE_COUNT + " states and territories reached" + (other ? " · " + other + " orders with no state (other areas or unclear pincode)" : "") + "."));
+  }
+  window.VaviIndiaMap = { draw: drawMap, GRID: GRID };
+
+  /* ---------------------------------------------------------------- Dashboard: Orders by state, List / Map */
+  (function () {
+    var card = document.getElementById("f-states"), list = document.getElementById("states"), mapBox = document.getElementById("states-map"), panel = document.getElementById("states-panel"), tg = document.getElementById("st-toggle");
+    if (!card || !list || !mapBox || !tg) return;
+    var view = ls("vavi_st_view") === "map" ? "map" : "list", counts = {}, picked = "";
+    function info() {
+      panel.textContent = "";
+      if (!picked) { panel.appendChild(el("p", "muted", "Tap a state for details.")); return; }
+      var n = counts[picked] || 0, tot = 0, ranks = [];
+      Object.keys(counts).forEach(function (k) { tot += counts[k]; if (counts[k] > 0 && GRID.some(function (g) { return g[0] === k; })) ranks.push(k); });
+      ranks.sort(function (a, b) { return counts[b] - counts[a]; });
+      var r = ranks.indexOf(picked) + 1;
+      panel.appendChild(el("b", "", picked));
+      panel.appendChild(el("div", "", n ? n + (n === 1 ? " order" : " orders") + " · " + pct(n, tot) + "% of orders" + (r ? " · rank " + r + " of " + ranks.length : "") : "No orders in this period."));
+      if (window.VaviLayout && window.VaviLayout.get() === "tiles" && window.VaviSKA) {
+        var b = el("button", "btn sm ghost", "See categories"); b.type = "button"; b.addEventListener("click", function () { window.VaviSKA.open(picked); }); panel.appendChild(b);
+      }
+    }
+    function apply() {
+      Array.prototype.forEach.call(tg.querySelectorAll("button"), function (b) { b.setAttribute("aria-pressed", b.getAttribute("data-v") === view ? "true" : "false"); });
+      list.hidden = view !== "list"; mapBox.hidden = view !== "map"; panel.hidden = view !== "map";
+      if (view === "map") { drawMap(mapBox, counts, { selected: picked, onPick: function (n) { picked = n; apply(); } }); info(); }
+    }
+    tg.addEventListener("click", function (e) { var b = e.target.closest("button"); if (!b) return; view = b.getAttribute("data-v"); lsSet("vavi_st_view", view); apply(); });
+    window.VaviStatesMap = function (states) { counts = states || {}; apply(); };
+    apply();
+  })();
+
+  /* ---------------------------------------------------------------- SKU analysis page */
+  var view = document.getElementById("ska-view"), body = document.getElementById("ska-body"), sub = document.getElementById("ska-sub"), periodBox = document.getElementById("ska-period"), refresh = document.getElementById("ska-refresh");
+  if (!view || !body) return;
+  var SH = window.VaviSheet, period = ls("vavi_ska_period") || "all", data = null, at = 0, busy = false, chosen = "__all", picked = "", openCats = {};
+  if (["all", "month", "30"].indexOf(period) < 0) period = "all";
+  function range() {
+    var d = new Date();
+    if (period === "month") return { from: key(new Date(d.getFullYear(), d.getMonth(), 1)), to: key(d) };
+    if (period === "30") { var f = new Date(); f.setDate(f.getDate() - 29); return { from: key(f), to: key(d) }; }
+    return { from: "", to: "" };
+  }
+  function ck() { return "vavi_ska_" + period + "_" + (period === "all" ? "" : key(new Date())); }
+  function stateCounts(cat) {
+    var out = {};
+    (data.cats || []).forEach(function (c) { if (cat !== "__all" && c.name !== cat) return; Object.keys(c.states).forEach(function (s) { out[s] = (out[s] || 0) + c.states[s][0]; }); });
+    return out;
+  }
+  function stateValue(cat, st) { var v = 0; (data.cats || []).forEach(function (c) { if ((cat === "__all" || c.name === cat) && c.states[st]) v += c.states[st][1]; }); return v; }
+
+  function bar(label, n, max, extra) {
+    var row = el("div", "hb"); row.appendChild(el("span", "hb-l", label));
+    var tr = el("span", "hb-t"), f = el("span", "hb-f"); f.style.width = (max ? 100 * n / max : 0) + "%"; tr.appendChild(f); row.appendChild(tr);
+    var v = el("b", "hb-v", String(n)); if (extra) v.appendChild(el("small", "", " " + extra)); row.appendChild(v); return row;
+  }
+  function tile(n, label) { var t = el("div", "cu-tile"); t.appendChild(el("b", "", String(n))); t.appendChild(el("span", "", label)); return t; }
+
+  function coverageCard() {
+    var card = el("section", "card ska-cov");
+    card.appendChild(el("h2", "", "Coverage"));
+    var chips = el("div", "cu-chips"); chips.setAttribute("role", "group"); chips.setAttribute("aria-label", "Category");
+    [["__all", "All"]].concat((data.cats || []).map(function (c) { return [c.name, c.name]; })).forEach(function (c) {
+      var b = el("button", "", c[1]); b.type = "button"; b.setAttribute("aria-pressed", chosen === c[0] ? "true" : "false");
+      b.addEventListener("click", function () { chosen = c[0]; picked = ""; render(); }); chips.appendChild(b);
+    });
+    card.appendChild(chips);
+    var counts = stateCounts(chosen), host = el("div", ""), panel = el("div", "ska-panel");
+    drawMap(host, counts, { selected: picked, onPick: function (n) { picked = n; render(); } });
+    card.appendChild(host);
+    if (picked) {
+      var n = counts[picked] || 0, tot = 0; Object.keys(counts).forEach(function (k) { tot += counts[k]; });
+      panel.appendChild(el("b", "", picked));
+      panel.appendChild(el("div", "", n ? n + (n === 1 ? " order" : " orders") + " · " + rs(stateValue(chosen, picked)) + " · " + pct(n, tot) + (chosen === "__all" ? "% of all orders" : "% of this category") : "No orders in this period."));
+      if (chosen === "__all") {
+        var per = (data.cats || []).filter(function (c) { return c.states[picked]; }).sort(function (a, b) { return b.states[picked][0] - a.states[picked][0]; });
+        per.slice(0, 5).forEach(function (c) { panel.appendChild(el("div", "ska-line", c.name + " — " + c.states[picked][0])); });
+        if (per.length > 5) panel.appendChild(el("small", "", "+ " + (per.length - 5) + " more categories"));
+      }
+    } else panel.appendChild(el("p", "muted", "Tap a state for details."));
+    card.appendChild(panel);
+    return card;
+  }
+
+  function catCard(c) {
+    var d = el("details", "card fold"); d.open = !!openCats[c.name];
+    d.addEventListener("toggle", function () { openCats[c.name] = d.open; });
+    var sm = el("summary", ""), h = el("h2", "", c.name); sm.appendChild(h); sm.appendChild(el("span", "ska-sum", c.orders + " orders")); d.appendChild(sm);
+    var b = el("div", "fold-body");
+    b.appendChild(el("p", "sub", c.orders + " orders · " + rs(c.value) + " · " + pct(c.orders, data.total.orders) + "% of all orders"));
+    var tiles = el("div", "cu-tiles");
+    tiles.appendChild(tile(c.orders, "orders"));
+    tiles.appendChild(tile(c.units, "units"));
+    tiles.appendChild(tile(rs(c.orders ? c.value / c.orders : 0), "avg order value"));
+    b.appendChild(tiles);
+    // COD vs prepaid
+    var pay = c.cod + c.prepaid;
+    if (pay) {
+      b.appendChild(el("h3", "ska-h", "COD vs Prepaid"));
+      var pb = el("div", "nr-bar"), a1 = el("div", "nr-b-new"), a2 = el("div", "nr-b-rep"); a1.style.width = pct(c.cod, pay) + "%"; a2.style.width = pct(c.prepaid, pay) + "%"; pb.appendChild(a1); pb.appendChild(a2); b.appendChild(pb);
+      b.appendChild(el("small", "", "COD " + c.cod + " (" + pct(c.cod, pay) + "%) · Prepaid " + c.prepaid + " (" + pct(c.prepaid, pay) + "%)"));
+    }
+    // monthly
+    b.appendChild(el("h3", "ska-h", "Orders per month"));
+    var mx = 0; (data.months || []).forEach(function (m) { if ((c.monthly[m] || 0) > mx) mx = c.monthly[m]; });
+    var best = ""; (data.months || []).forEach(function (m) { if ((c.monthly[m] || 0) === mx && mx) best = m; });
+    (data.months || []).forEach(function (m) { b.appendChild(bar(monthName(m), c.monthly[m] || 0, mx, m === best ? "best" : "")); });
+    // states
+    var st = Object.keys(c.states).map(function (k) { return { n: k, o: c.states[k][0] }; }).sort(function (x, y) { return y.o - x.o; });
+    b.appendChild(el("h3", "ska-h", "Orders by state"));
+    var smx = st.length ? st[0].o : 0, shown = el("div", "stack"); shown.style.gap = "10px";
+    var lim = 10;
+    function drawStates() { shown.textContent = ""; st.slice(0, lim).forEach(function (r) { shown.appendChild(bar(r.n, r.o, smx, pct(r.o, c.orders) + "%")); }); if (st.length > lim) { var m = el("button", "btn sm ghost", "Show all " + st.length + " states"); m.type = "button"; m.addEventListener("click", function () { lim = 999; drawStates(); }); shown.appendChild(m); } }
+    drawStates(); b.appendChild(shown);
+    // SKUs
+    b.appendChild(el("h3", "ska-h", "SKUs"));
+    var sk = Object.keys(c.skus).map(function (k) { return { k: k, o: c.skus[k].o, u: c.skus[k].u, z: c.skus[k].sizes || null }; }).sort(function (x, y) { return y.o - x.o; });
+    var kmx = sk.length ? sk[0].o : 0;
+    sk.forEach(function (x) {
+      b.appendChild(bar(x.k, x.o, kmx, x.u !== x.o ? x.u + " units" : ""));
+      if (x.z && Object.keys(x.z).length > 1) b.appendChild(el("small", "ska-sz", Object.keys(x.z).sort(function (p, q) { return x.z[q] - x.z[p]; }).map(function (z) { return z + " × " + x.z[z]; }).join(" · ")));
+    });
+    // customers
+    if (c.customers) {
+      b.appendChild(el("h3", "ska-h", "Repeat buyers"));
+      b.appendChild(el("div", "", c.repeatBuyers + " of " + c.customers + " customers (" + pct(c.repeatBuyers, c.customers) + "%) bought this category more than once."));
+    }
+    d.appendChild(b); return d;
+  }
+
+  function render() {
+    body.textContent = "";
+    Array.prototype.forEach.call(periodBox.querySelectorAll("button"), function (b) { b.setAttribute("aria-pressed", b.getAttribute("data-v") === period ? "true" : "false"); });
+    if (!data) return;
+    var t = el("div", "cu-tiles");
+    t.appendChild(tile(data.total.orders, "orders")); t.appendChild(tile(rs(data.total.value), "order value")); t.appendChild(tile((data.cats || []).length, "categories"));
+    body.appendChild(t);
+    if (!(data.cats || []).length) { body.appendChild(el("p", "muted", "No orders in this period.")); }
+    else { body.appendChild(coverageCard()); (data.cats || []).forEach(function (c) { body.appendChild(catCard(c)); }); }
+    sub.textContent = (data.firstDate ? "Orders from " + data.firstDate.split("-").reverse().join("-") + " · " : "") + "updated " + tm(at);
+  }
+
+  function load(force) {
+    if (!SH || !SH.connected()) { sub.textContent = "Connect your Google Sheet in Settings first."; return; }
+    var k = ck(), r = range();
+    try { var sv = JSON.parse(ls(k) || "null"); if (sv && sv.data && sv.data.cats) { data = sv.data; at = sv.at; render(); if (!force && Date.now() - at < 600000) return; } } catch (e) {}
+    if (busy) return; busy = true; refresh.disabled = true;
+    if (!data) body.textContent = "Loading …";
+    SH.call("sku_analysis", { from: r.from, to: r.to }, { tries: 2 }).then(function (res) {
+      if (!res || !res.cats) throw new Error("The sheet script needs the new version (paste it and deploy a new version).");
+      data = res; at = Date.now(); lsSet(k, JSON.stringify({ data: data, at: at })); render();
+    }).catch(function (e) { if (!data) body.textContent = ""; sub.textContent = e.message + " Tap Refresh to try again."; })
+      .then(function () { busy = false; refresh.disabled = false; });
+  }
+  periodBox.addEventListener("click", function (e) { var b = e.target.closest("button"); if (!b) return; period = b.getAttribute("data-v"); lsSet("vavi_ska_period", period); data = null; picked = ""; render(); load(false); });
+  refresh.addEventListener("click", function () { load(true); });
+  window.addEventListener("vavi:sku", function () { load(false); });
+  window.VaviSKA = { open: function (state) { picked = state || ""; chosen = "__all"; if (window.VaviShow) window.VaviShow("sku"); } };
 })();
 </script>
 <script>

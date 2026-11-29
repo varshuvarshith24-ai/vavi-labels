@@ -2191,6 +2191,19 @@ summary { cursor: pointer; font-weight: 600; min-height: 44px; display: flex; al
 .nr-b-new { background: #1b5fc1; } .nr-b-rep { background: #1d7a45; }
 @media (prefers-color-scheme: dark) { .nr-c-new, .nr-t-new { color: #8db8ff; } .nr-c-rep, .nr-t-rep { color: #6fdc9c; } }
 :root[data-theme="dark"] .nr-c-new, :root[data-theme="dark"] .nr-t-new { color: #8db8ff; } :root[data-theme="dark"] .nr-c-rep, :root[data-theme="dark"] .nr-t-rep { color: #6fdc9c; }
+
+/* compact sizes: buttons, rows and cards a little smaller on every theme */
+.btn { min-height: 44px; padding: 0 16px; }
+:root[data-skin] .btn { min-height: 44px; }
+.btn.sm, :root[data-skin] .btn.sm { min-height: 32px; padding: 0 10px; font-size: 0.85rem; }
+.tab, .chip { min-height: 40px; }
+.card { padding: 14px; gap: 10px; }
+.stack { gap: 12px; }
+#notes, #fraud-card { gap: 8px !important; }
+.note { padding: 8px 12px; }
+.note:has(> .vrk) { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.note > .vrk, .vrk { margin: 0 0 0 auto; flex: none; }
+.gets:empty, .msg:empty, .muted:empty { display: none; }
 </style>
 </head>
 <body>
@@ -2214,7 +2227,7 @@ summary { cursor: pointer; font-weight: 600; min-height: 44px; display: flex; al
       </div>
     </div>
     <div class="note info" id="upd-banner" role="status" hidden style="position:sticky;top:0;z-index:60;background-color:var(--surface);color:var(--ink)"></div>
-    <p class="lede" id="lede">Choose the day's label PDFs. You get the courier-wise PDFs and the WhatsApp summary. Everything runs on this device and your PDFs are not uploaded.</p>
+    <p class="lede" id="lede">Pick the day's label PDFs. Nothing is uploaded.</p>
     <div class="backbar" id="backbar" hidden><button class="icon-btn" id="back-home" type="button" aria-label="Back to Home"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg></button></div>
     <div class="tabs" id="tabs" role="tablist" hidden>
       <button class="tab on" id="tab-labels" type="button" role="tab" aria-selected="true">Labels</button>
@@ -2245,18 +2258,14 @@ summary { cursor: pointer; font-weight: 600; min-height: 44px; display: flex; al
       <span id="pick-text">Choose label PDFs</span>
       <input id="files" type="file" accept="application/pdf,.pdf" multiple>
     </label>
-    <p id="status" role="status" aria-live="polite">Pick one or more PDFs. Delhivery and Xpress Bees labels can be mixed in any order.</p>
+    <p id="status" role="status" aria-live="polite">Pick one or more PDFs.</p>
     <ul class="added" id="added"></ul>
-    <ul class="gets" id="gets">
-      <li><b>Courier PDFs.</b> One PDF per courier, labels grouped by product.</li>
-      <li><b>WhatsApp summary.</b> Totals, SKU counts and multi-qty orders, ready to copy.</li>
-      <li><b>Vizianagaram check.</b> Full address of any customer from Vizianagaram.</li>
-    </ul>
+    <ul class="gets" id="gets"></ul>
   </section>
 
   <div id="results" hidden>
     <div style="display:flex;flex-direction:column;gap:16px">
-      <div class="row"><span class="muted">Results for these PDFs</span><button class="btn ghost sm" id="again-top" type="button">Start over</button></div>
+      <div class="row"><span class="muted">Results</span><button class="btn ghost sm" id="again-top" type="button">Start over</button></div>
       <section class="card" aria-labelledby="h-totals">
         <div class="row"><h2 id="h-totals">Totals for <span id="date"></span></h2></div>
         <div class="stats" id="stats"></div>
@@ -2270,7 +2279,7 @@ summary { cursor: pointer; font-weight: 600; min-height: 44px; display: flex; al
         <h2 id="h-sheet">Master sheet</h2>
         <button class="btn" id="send" type="button">Send to Sheet</button>
         <p class="msg" id="send-note" role="status" aria-live="polite"></p>
-        <p class="help">Orders already in the sheet are skipped, so sending twice is safe.</p>
+        <p class="help">Safe to send twice.</p>
       </section>
 
       <section class="card" aria-labelledby="h-sum">
@@ -2288,7 +2297,7 @@ summary { cursor: pointer; font-weight: 600; min-height: 44px; display: flex; al
       </section>
 
       <label class="btn wide" for="files">Add more PDFs</label>
-      <button class="btn ghost wide" id="again" type="button">Start over with new PDFs</button>
+      <button class="btn ghost wide" id="again" type="button">Start over</button>
     </div>
   </div>
   </div>
@@ -2351,7 +2360,7 @@ summary { cursor: pointer; font-weight: 600; min-height: 44px; display: flex; al
       <details class="card fold" id="f-states" open><summary><h2 id="h-states">Orders by state</h2></summary><div class="fold-body">
         <p class="sub" id="sub-states"></p>
         <div class="stack" id="states" style="gap:10px"></div>
-        <p class="muted" id="note-states">State is worked out from the delivery pincode, so a few border areas may land in a neighbouring state.</p>
+        <p class="muted" id="note-states">State comes from the pincode.</p>
       </div></details>
       <details class="card fold" id="f-rep" open><summary><h2 id="h-rep">Repeat customers</h2></summary><div class="fold-body">
         <div class="rep-bar"><p class="sub" id="sub-rep"></p><button class="btn ghost sm" id="rep-refresh" type="button">Refresh</button></div>
@@ -2373,7 +2382,7 @@ summary { cursor: pointer; font-weight: 600; min-height: 44px; display: flex; al
   <div id="search-view" class="stack" hidden>
     <section class="card" aria-labelledby="h-sr">
       <h2 id="h-sr">Search orders</h2>
-      <p class="help">Search by order number, AWB, customer name or address (city, state, pincode, street). Part of it is enough. Several words in an address must all match, for example “hyderabad telangana”.</p>
+      <p class="help">Order number, AWB, name or address. Part of it is enough.</p>
       <div class="field"><label for="sr-f">Search in</label><select id="sr-f"><option value="all">Everything</option><option value="number">Order number or AWB</option><option value="name">Customer name</option><option value="address">Address, city, state or pincode</option></select></div>
       <div class="field"><label for="sr-q">What to look for</label><input id="sr-q" type="text" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="e.g. 3420000000, Asha, Hyderabad or 500029"></div>
       <label class="check" style="display:flex;gap:10px;align-items:center"><input type="checkbox" id="sr-arc"> <span>Also search the old archive (slower)</span></label>
@@ -2464,7 +2473,7 @@ summary { cursor: pointer; font-weight: 600; min-height: 44px; display: flex; al
   </section>
   <section class="card" id="fraud-report" aria-labelledby="h-fr">
     <h2 id="h-fr">Report fraud</h2>
-    <p class="help">Type or paste an order ID. The tool finds the customer in your master sheet. Add it to the fraud list with a reason, and every new label is checked against the list.</p>
+    <p class="help">Paste an order ID, check the customer, add a reason.</p>
     <div class="field"><label for="fr-id">Order ID</label><input id="fr-id" type="text" inputmode="text" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="e.g. 342287345390486784_1"></div>
     <button class="btn" id="fr-fetch" type="button">Fetch details</button>
     <p class="msg" id="fr-msg" role="status" aria-live="polite"></p>
@@ -2480,7 +2489,7 @@ summary { cursor: pointer; font-weight: 600; min-height: 44px; display: flex; al
     <div class="row"><h2 id="h-settings">Settings</h2><button class="btn ghost sm" id="set-back" type="button">Back</button></div>
   <section class="card" aria-labelledby="h-pref">
     <h2 id="h-pref">Checks</h2>
-    <p class="help">Change these yourself whenever your order volume changes. They are saved on this phone and in your sheet, so every phone uses the same numbers.</p>
+    <p class="help">Saved on this phone and in your sheet.</p>
     <div class="stack" style="gap:10px">
       <div class="field"><label for="pref-loyal">Gift alert: remind me to send a gift to customers who reached this level before</label><select id="pref-loyal"><option value="gold">Gold (standard)</option><option value="silver">Silver</option><option value="bronze">Bronze</option></select></div>
       <div class="field"><label for="pref-fraud">Fraud check: show a label when it matches a fraud record by at least this percent</label><input id="pref-fraud" type="text" inputmode="numeric" autocomplete="off"></div>
@@ -2488,7 +2497,7 @@ summary { cursor: pointer; font-weight: 600; min-height: 44px; display: flex; al
       <div class="field"><label for="pref-gold">Loyal badge, gold level: this many orders or more (all orders of that customer)</label><input id="pref-gold" type="text" inputmode="numeric" autocomplete="off"></div>
       <div class="field"><label for="pref-silver">Loyal badge, silver level: this many orders or more</label><input id="pref-silver" type="text" inputmode="numeric" autocomplete="off"></div>
       <div class="field"><label for="pref-bronze">Loyal badge, bronze level: this many orders or more</label><input id="pref-bronze" type="text" inputmode="numeric" autocomplete="off"></div>
-      <p class="help">Standard values are 10 orders and 70%. A higher percentage means fewer, surer fraud matches. A lower one shows more possible matches. High returns standard: 2 returned orders. RTO is not counted.</p>
+      <p class="help">Standard: 10 orders, 70% match, 2 returned orders (RTO not counted).</p>
       <div class="row" style="justify-content:flex-start;gap:8px"><button class="btn" id="pref-save" type="button">Save</button><button class="btn ghost" id="pref-reset" type="button">Reset to standard</button></div>
       <p class="msg" id="pref-msg" role="status"></p>
       <p class="help" id="pref-sync"></p>
@@ -2500,12 +2509,12 @@ summary { cursor: pointer; font-weight: 600; min-height: 44px; display: flex; al
   <section class="card" id="ver-card"></section>
   <section class="card" aria-labelledby="h-sku">
     <h2 id="h-sku">SKU list</h2>
-    <p class="help">Add or edit your categories and SKUs, and choose the order used in the pick list and the PDFs.</p>
+    <p class="help">Categories, SKUs and their order.</p>
     <button class="btn" id="open-skus" type="button">Manage SKUs</button>
   </section>
   <section class="card" aria-labelledby="h-set">
     <h2 id="h-set">Sheet settings</h2>
-    <p class="help">Connect this phone to your Meesho_Master Google Sheet. You enter these once. They stay on this phone only.</p>
+    <p class="help">Your Meesho_Master sheet link and key. Kept on this phone only.</p>
     <div class="field"><label for="set-url">Sheet link</label><input id="set-url" type="url" inputmode="url" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="https://script.google.com/macros/s/…/exec"></div>
     <div class="field"><label for="set-key">Key</label><input id="set-key" type="password" autocomplete="off" autocapitalize="off" spellcheck="false"></div>
     <button class="btn" id="set-save" type="button">Save and test</button>
@@ -3011,7 +3020,7 @@ summary { cursor: pointer; font-weight: 600; min-height: 44px; display: flex; al
   try { pdfjsLib.GlobalWorkerOptions.workerSrc = window.__pdfAlt ? "https://cdn.jsdelivr.net/npm/pdfjs-dist@3.11.174/build/pdf.worker.min.js" : "https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js"; } catch (e) {}
 
   var S = { sources: [], rows: [], skipped: 0, seen: {}, removed: {} };
-  var START_MSG = "Pick one or more PDFs. Delhivery and Xpress Bees labels can be mixed in any order.";
+  var START_MSG = "Pick one or more PDFs.";
 
   input.addEventListener("change", function () {
     var files = Array.prototype.slice.call(input.files || []);
@@ -3170,7 +3179,7 @@ summary { cursor: pointer; font-weight: 600; min-height: 44px; display: flex; al
         a.appendChild(body);
         n.appendChild(a);
         if (window.VaviBadges) n.appendChild(window.VaviBadges.attach({ orderNo: r.orderNo, name: r.customerName, address: r.customerAddress, pincode: r.pincode }));
-        var cb = el("button", "btn ghost copyaddr", "Copy address");
+        var cb = el("button", "btn sm ghost copyaddr", "Copy address");
         cb.type = "button";
         cb.addEventListener("click", function () { copyText(r.customer, body, cb, "Copy address"); });
         n.appendChild(cb);
@@ -3178,7 +3187,7 @@ summary { cursor: pointer; font-weight: 600; min-height: 44px; display: flex; al
       });
       notes.appendChild(n);
     } else {
-      notes.appendChild(el("div", "note info", "No customer from Vizianagaram."));
+      notes.appendChild(el("div", "note info", "Vizianagaram: none."));
     }
     if (c.removedCount) notes.appendChild(el("div", "note warn", c.removedCount + " label" + (c.removedCount === 1 ? " was" : "s were") + " left out after the fraud and returns review. They are not in the PDFs, the summary or the sheet."));
     if (c.dups.length) notes.appendChild(el("div", "note warn", c.dups.length + " repeated label" + (c.dups.length === 1 ? " was" : "s were") + " ignored because the same AWB appeared twice in these PDFs."));
@@ -3186,14 +3195,14 @@ summary { cursor: pointer; font-weight: 600; min-height: 44px; display: flex; al
     c.rows.forEach(function (r) { if (!r.category || (core.isSpoon(r.sku) && !core.listed(r.sku))) uncat[r.sku || "(no SKU)"] = 1; });
     {
       var hasUn = Object.keys(uncat).length > 0;
-      var sn = hasUn ? el("div", "note warn", "Not in your SKU list (unlisted ones show as Other, spoon ones in their own Spoon block, both last in the summary and PDFs): " + Object.keys(uncat).join(", ") + ". Add them under Settings, Manage SKUs.") : el("div", "note info", "All SKUs are in your SKU list.");
+      var sn = hasUn ? el("div", "note warn", "Not in SKU list: " + Object.keys(uncat).join(", ") + ". Add in Settings > Manage SKUs.") : el("div", "note info", "SKUs: all listed.");
       var sb = window.VaviRecheck(async function () {
         sb.disabled = true;
         try {
           setStatus("Checking your SKU list …");
           if (window.VaviSku) await window.VaviSku.refresh();
           await rebuild();
-          setStatus(current.rows.length + " labels from " + S.sources.length + (S.sources.length === 1 ? " file." : " files.") + " SKU list checked again.");
+          setStatus(current.rows.length + " labels. SKU list checked.");
         } catch (err) { sb.disabled = false; setStatus("Could not check again. " + (err && err.message ? err.message : ""), true); }
       });
       sn.appendChild(sb); notes.appendChild(sn);
@@ -4169,7 +4178,7 @@ summary { cursor: pointer; font-weight: 600; min-height: 44px; display: flex; al
   var STL = { paid: "Paid", shipped: "Shipped, paid", rto: "RTO", returned: "Returned", cancelled: "Cancelled", pending: "Not updated yet" };
   function dshort(k) { var p = String(k || "").split("-"); return p.length === 3 ? p[2] + "-" + p[1] + "-" + p[0] : k || "-"; }
   var cacheAt = 0;
-  function atText() { return cacheAt ? " List fetched from the sheet at " + new Date(cacheAt).toLocaleTimeString("en-IN", { hour: "numeric", minute: "2-digit" }) + "." : ""; }
+  function atText() { return cacheAt ? " · " + new Date(cacheAt).toLocaleTimeString("en-IN", { hour: "numeric", minute: "2-digit" }) : ""; }
   var card = $("fraud-card");
 
   // "Customer history": every past order of this customer and what happened to it, so you can judge for yourself
@@ -4378,12 +4387,12 @@ summary { cursor: pointer; font-weight: 600; min-height: 44px; display: flex; al
     var matches = F.findMatches(d.allRows, frauds, threshold());
     var nFraudRecs = all.filter(function (x) { return x.type !== "returns"; }).length, nRetRecs = frauds.length - nFraudRecs;
     var what = "the fraud list (" + nFraudRecs + " saved) or customers who returned " + mr + " or more orders (" + nRetRecs + " saved)";
-    if (!matches.length) { note("info", "Fraud and returns check done: no label matches " + what + "." + atText(), true); return; }
+    if (!matches.length) { note("info", "Fraud check: none found" + atText(), true); return; }
     var nf = matches.filter(function (m) { return m.fraud.type !== "returns"; }).length, nr = matches.length - nf;
     card.hidden = false; card.textContent = "";
     var box = el("section", "card"); box.style.borderColor = nf ? "rgba(214, 69, 65, 0.6)" : "rgba(220, 150, 20, 0.7)";
-    box.appendChild(el("h2", "", "Fraud and returns review: " + matches.length + (matches.length === 1 ? " possible match" : " possible matches")));
-    box.appendChild(el("p", "help", (nf ? nf + " fraud (red)" : "") + (nf && nr ? " and " : "") + (nr ? nr + " high returns (amber)" : "") + ". Left: saved in your list. Right: the label in this PDF. Tick the orders you will NOT send, then tap the button. For high-return customers, tap Customer history to see all their past orders and decide. Highlighted words are the ones that matched."));
+    box.appendChild(el("h2", "", "Fraud check: " + matches.length + (matches.length === 1 ? " possible match" : " possible matches")));
+    box.appendChild(el("p", "help", (nf ? nf + " fraud (red)" : "") + (nf && nr ? " · " : "") + (nr ? nr + " high returns (amber)" : "") + ". Left: your list. Right: this label. Tick orders to leave out."));
     var checks = [];
     matches.forEach(function (m) {
       var isRet = m.fraud.type === "returns";
@@ -4405,7 +4414,7 @@ summary { cursor: pointer; font-weight: 600; min-height: 44px; display: flex; al
     var apply = el("button", "btn"); apply.type = "button";
     function label() {
       var n = checks.filter(function (c) { return c.checked; }).length;
-      apply.textContent = n ? "Leave out " + n + " selected from the PDFs" : (d.removedCount ? "Put all back" : "Nothing selected");
+      apply.textContent = n ? "Leave out " + n + " selected" : (d.removedCount ? "Put all back" : "Nothing selected");
       apply.disabled = !n && !d.removedCount;
     }
     checks.forEach(function (c) { c.addEventListener("change", label); });
@@ -4737,11 +4746,11 @@ summary { cursor: pointer; font-weight: 600; min-height: 44px; display: flex; al
       var prev = c.orderNos.filter(function (o) { return !upload[o]; }).length + (c.archived || 0);   // orders from before these labels
       if (prev >= MIN) hits.push({ c: c, prev: prev, rows: rows });
     });
-    if (!hits.length) { note("info", "Gift alert check done: no customer in these labels has ordered " + MIN + " or more times before." + atText(), true); return; }
+    if (!hits.length) { note("info", "Gift check: none" + atText(), true); return; }
     card.hidden = false; card.textContent = "";
     var box = el("section", "loyal");
     box.appendChild(el("h2", "", "Gift alert: " + hits.length + (hits.length === 1 ? " order" : " customers") + " in these labels"));
-    box.appendChild(el("p", "help", "These customers already ordered " + MIN + " or more times before (" + giftTier().toUpperCase() + " level or higher). A gift could go in their parcel."));
+    box.appendChild(el("p", "help", "Ordered " + MIN + "+ times before. Time for a gift."));
     hits.sort(function (a, b) { return b.prev - a.prev; }).forEach(function (h) {
       var it = el("div", "lc"), top = el("div", "top"); top.style.cssText = "display:flex;justify-content:space-between;gap:8px;font-weight:600";
       top.appendChild(el("span", "", h.c.name)); top.appendChild(el("span", "", h.prev + " earlier orders"));
@@ -4757,7 +4766,7 @@ summary { cursor: pointer; font-weight: 600; min-height: 44px; display: flex; al
   }
 
   var cacheAt = 0;
-  function atText() { return cacheAt ? " List fetched from the sheet at " + new Date(cacheAt).toLocaleTimeString("en-IN", { hour: "numeric", minute: "2-digit" }) + "." : ""; }
+  function atText() { return cacheAt ? " · " + new Date(cacheAt).toLocaleTimeString("en-IN", { hour: "numeric", minute: "2-digit" }) : ""; }
   window.VaviLoyalMin = function () { return getMin(); };
   window.VaviSetLoyal = function (min, customers) { cache = customers || []; cachedMin = min; cacheAt = Date.now(); try { localStorage.setItem("vavi_loyal_cache", JSON.stringify({ ts: Date.now(), min: min, customers: cache })); } catch (x) {} };
   window.VaviWarmLists = function () {
@@ -5318,7 +5327,7 @@ summary { cursor: pointer; font-weight: 600; min-height: 44px; display: flex; al
 // App version and "new version available" notice (standalone page only). The page checks its own address for a newer build.
 (function () {
   if (window.claude && window.claude.use) return;
-  var VAVI_APP_VERSION="29 Nov 2026, 11:01"; window.VaviAppVersion = VAVI_APP_VERSION;
+  var VAVI_APP_VERSION="29 Nov 2026, 11:25"; window.VaviAppVersion = VAVI_APP_VERSION;
   function $(id) { return document.getElementById(id); }
   function el(tag, cls, text) { var n = document.createElement(tag); if (cls) n.className = cls; if (text !== undefined) n.textContent = text; return n; }
   var banner = $("upd-banner"), host = $("ver-card"), lastCheck = 0, newVer = "", showVn = function () {};
@@ -6333,14 +6342,14 @@ if (typeof module !== 'undefined' && module.exports) module.exports = api; else 
 (function () {
   var host = document.getElementById("health-card"), SH = window.VaviSheet;
   if (!host || !SH) return;
-  var EXPECT = "29 Nov 2026, 11:01", KEY = "vavi_health";
+  var EXPECT = "29 Nov 2026, 11:25", KEY = "vavi_health";
   function el(t, c, x) { var e = document.createElement(t); if (c) e.className = c; if (x != null) e.textContent = x; return e; }
   var MN = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
   function monthName(m) { var x = /^(\d{4})-(\d{2})/.exec(String(m || "")); return x ? MN[+x[2] - 1] + " " + x[1] : String(m || ""); }
   function dmy(d) { return /^\d{4}-\d{2}-\d{2}/.test(d) ? d.slice(0, 10).split("-").reverse().join("-") : d; }
   function ts(s) { var t = Date.parse(String(s).replace(",", "")); return isNaN(t) ? 0 : t; }
   host.appendChild(el("h2", "", "Health check"));
-  host.appendChild(el("p", "help", "A quick look that everything is in order. Green is fine, amber is worth a look, red needs action."));
+  host.appendChild(el("p", "help", "Green is fine, amber is worth a look, red needs action."));
   var list = el("div", "stack"); list.style.gap = "0"; host.appendChild(list);
   var when = el("p", "help", ""); host.appendChild(when);
   var btn = el("button", "btn ghost", "Check now"); btn.type = "button"; host.appendChild(btn);
@@ -6456,7 +6465,7 @@ if (typeof module !== 'undefined' && module.exports) module.exports = api; else 
     tiles.appendChild(tile(data.newCount, "new · " + pct(data.newCount, tot) + "%", "nr-c-new"));
     tiles.appendChild(tile(data.repeatCount, "repeat · " + pct(data.repeatCount, tot) + "%", "nr-c-rep"));
     if (tot) { var bar = el("div", "nr-bar cu-bar"), nb = el("div", "nr-b-new"), rb = el("div", "nr-b-rep"); nb.style.width = pct(data.newCount, tot) + "%"; rb.style.width = pct(data.repeatCount, tot) + "%"; bar.appendChild(nb); bar.appendChild(rb); tiles.appendChild(bar); }
-    var kinds = [["all", "All"], ["new", "New"], ["repeat", "Repeat"], ["multi", "2+ orders"], ["warn", "Warnings"]];
+    var kinds = [["all", "All"], ["new", "New"], ["repeat", "Repeat"], ["multi", "2+ orders"], ["warn", "Attention"]];
     kinds.forEach(function (k) {
       var n = rows.filter(function (x) { return match(x, k[0]); }).length;
       var b = el("button", "", k[1]); b.type = "button"; b.setAttribute("data-v", k[0]); b.setAttribute("aria-pressed", kind === k[0] ? "true" : "false");
@@ -6466,7 +6475,7 @@ if (typeof module !== 'undefined' && module.exports) module.exports = api; else 
     if (data.unnamed) extra.push(data.unnamed + (data.unnamed === 1 ? " order has" : " orders have") + " no name saved, so " + (data.unnamed === 1 ? "it is" : "they are") + " not counted");
     if (extra.length) host.appendChild(el("small", "", extra.join(" · ") + "."));
     var list = rows.filter(function (x) { return match(x, kind); });
-    if (!list.length) host.appendChild(el("p", "muted", !tot ? "No named orders " + word + " in the sheet yet." : kind === "warn" ? "No customer with a warning " + word + "." : "No customers in this view " + word + "."));
+    if (!list.length) host.appendChild(el("p", "muted", !tot ? "No named orders " + word + " in the sheet yet." : kind === "warn" ? "No customer needs attention " + word + "." : "No customers in this view " + word + "."));
     list.slice(0, shown).forEach(function (x) {
       var c = x.c, row = el("div", "dc-row" + (x.al.indexOf("fraud") >= 0 ? " dc-fraud" : "") + (c.count >= 2 ? " cu-multi" : ""));
       var top = el("div", "dc-top"); top.appendChild(el("b", "", c.name)); top.appendChild(el("span", "dc-n", c.count + (c.count === 1 ? " order" : " orders"))); row.appendChild(top);
@@ -6485,7 +6494,7 @@ if (typeof module !== 'undefined' && module.exports) module.exports = api; else 
       host.appendChild(row);
     });
     if (list.length > shown) { var more = el("button", "btn ghost", "Show more (" + (list.length - shown) + " left)"); more.type = "button"; more.addEventListener("click", function () { shown += 40; render(); }); host.appendChild(more); }
-    sub.textContent = "A customer is “repeat” if the same name, address and pincode ordered before " + dmy(data.from) + ". Last updated " + new Date(at).toLocaleTimeString("en-IN", { hour: "numeric", minute: "2-digit" }) + ".";
+    sub.textContent = "Repeat = ordered before " + dmy(data.from) + " · updated " + new Date(at).toLocaleTimeString("en-IN", { hour: "numeric", minute: "2-digit" });
   }
 
   function load(force) {

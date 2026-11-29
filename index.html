@@ -2151,6 +2151,15 @@ summary { cursor: pointer; font-weight: 600; min-height: 44px; display: flex; al
 .ed-sel { font: 400 1rem var(--font-body); min-height: 48px; width: 100%; border-radius: 10px; border: 1px solid var(--line); background: var(--bg); color: var(--ink); padding: 0 10px; }
 .th-seg { flex-wrap: wrap; }
 .th-opt:focus-visible, .th-segb:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
+.cu-chips { display: flex; flex-wrap: wrap; gap: 6px; margin: 6px 0; }
+.cu-chips button { font: inherit; font-size: 0.86rem; font-weight: 700; padding: 6px 12px; min-height: 36px; border-radius: 999px; border: 1.5px solid var(--line); background-color: var(--surface); color: var(--ink); cursor: pointer; }
+.cu-chips button[aria-pressed="true"] { background-color: var(--accent, #0f766e); color: var(--on-accent, #fff); border-color: transparent; }
+.cu-chips button small { font-weight: 600; opacity: 0.85; margin-left: 4px; }
+.cu-tiles { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin: 6px 0; }
+.cu-tile { background-color: var(--surface); color: var(--ink); border: 1px solid var(--line); border-radius: 10px; padding: 8px 10px; display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.cu-tile b { font-size: 1.5rem; line-height: 1.1; } .cu-tile span { font-size: 0.78rem; opacity: 0.85; }
+.cu-bar { grid-column: 1 / -1; }
+.cu-multi { border-left: 5px solid #b86e00; }
 .dc-row { background-color: var(--surface) !important; color: var(--ink) !important; border: 1px solid var(--line); border-radius: 10px; padding: 10px; display: flex; flex-direction: column; gap: 5px; overflow-wrap: anywhere; }
 .dc-fraud { border-color: #d64541; }
 .dc-top { display: flex; justify-content: space-between; gap: 8px; align-items: baseline; }
@@ -2305,20 +2314,15 @@ summary { cursor: pointer; font-weight: 600; min-height: 44px; display: flex; al
         <div class="hero-l" id="hero-l"></div>
         <div class="stats" id="dash-stats"></div>
       </section>
-      <details class="card fold" id="f-today" open><summary><h2>Today's customers</h2></summary><div class="fold-body">
-        <div class="rep-bar"><p class="sub" id="dc-sub"></p><button class="btn ghost sm" id="dc-refresh" type="button">Refresh</button></div>
-        <label class="muted" style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">Day <input type="date" id="dc-date"> (pick any earlier day to see that day)</label>
-        <label class="muted" style="display:flex;gap:8px;align-items:center"><input type="checkbox" id="dc-only"> Show only customers with 2+ orders, a warning, Vizianagaram or a gift</label>
-        <p class="sub" id="dc-sum"></p>
-        <div class="stack" id="dc-list" style="gap:10px"></div>
-      </div></details>
-      <details class="card fold" id="f-nr" open><summary><h2>New vs repeat customers</h2></summary><div class="fold-body">
-        <div class="rep-bar"><p class="sub" id="nr-sub"></p><button class="btn ghost sm" id="nr-refresh" type="button">Refresh</button></div>
-        <div class="field"><label for="nr-range">Period</label><select id="nr-range"><option value="today">Today</option><option value="yesterday">Yesterday</option><option value="7">Last 7 days</option><option value="30">Last 30 days</option><option value="pick">Pick a day</option></select></div>
-        <div class="field"><label for="nr-date">Day</label><input type="date" id="nr-date"></div>
-        <div class="field"><label for="nr-kind">Show</label><select id="nr-kind"><option value="all">All customers</option><option value="new">New customers</option><option value="repeat">Repeat customers</option></select></div>
-        <div id="nr-sum" class="stack" style="gap:6px"></div>
-        <div class="stack" id="nr-list" style="gap:10px"></div>
+      <details class="card fold" id="f-today" open><summary><h2>Customers</h2></summary><div class="fold-body">
+        <div class="rep-bar"><p class="sub" id="cu-sub"></p><button class="btn ghost sm" id="cu-refresh" type="button">Refresh</button></div>
+        <div class="cu-chips" id="cu-range" role="group" aria-label="Period">
+          <button type="button" data-v="today">Today</button><button type="button" data-v="yesterday">Yesterday</button><button type="button" data-v="7">7 days</button><button type="button" data-v="30">30 days</button><button type="button" data-v="pick">Pick a day</button>
+        </div>
+        <div class="field" id="cu-datebox" hidden><label for="cu-date">Day</label><input type="date" id="cu-date"></div>
+        <div class="cu-tiles" id="cu-tiles"></div>
+        <div class="cu-chips" id="cu-kind" role="group" aria-label="Show"></div>
+        <div class="stack" id="cu-list" style="gap:10px"></div>
       </div></details>
       <details class="card fold" id="f-day" open><summary><h2 id="h-day">Orders per day</h2></summary><div class="fold-body">
         <p class="sub" id="sub-day"></p>
@@ -5314,7 +5318,7 @@ summary { cursor: pointer; font-weight: 600; min-height: 44px; display: flex; al
 // App version and "new version available" notice (standalone page only). The page checks its own address for a newer build.
 (function () {
   if (window.claude && window.claude.use) return;
-  var VAVI_APP_VERSION="28 Nov 2026, 23:31"; window.VaviAppVersion = VAVI_APP_VERSION;
+  var VAVI_APP_VERSION="29 Nov 2026, 11:01"; window.VaviAppVersion = VAVI_APP_VERSION;
   function $(id) { return document.getElementById(id); }
   function el(tag, cls, text) { var n = document.createElement(tag); if (cls) n.className = cls; if (text !== undefined) n.textContent = text; return n; }
   var banner = $("upd-banner"), host = $("ver-card"), lastCheck = 0, newVer = "", showVn = function () {};
@@ -6240,116 +6244,6 @@ if (typeof module !== 'undefined' && module.exports) module.exports = api; else 
 
 <script>
 (function () {
-  var SH = window.VaviSheet, host = document.getElementById("dc-list"), card = document.getElementById("f-today");
-  if (!SH || !host || !card) return;
-  function el(t, c, x) { var e = document.createElement(t); if (c) e.className = c; if (x != null) e.textContent = x; return e; }
-  function ls(k) { try { return localStorage.getItem(k); } catch (e) { return null; } }
-  function lsSet(k, v) { try { localStorage.setItem(k, v); } catch (e) {} }
-  function today() { var d = new Date(); return d.getFullYear() + "-" + ("0" + (d.getMonth() + 1)).slice(-2) + "-" + ("0" + d.getDate()).slice(-2); }
-  function dmy(k) { var p = String(k).split("-"); return p.length === 3 ? p[2] + "-" + p[1] + "-" + p[0] : k; }
-  function num(k, lo, hi, def) { var n = parseInt(ls(k), 10); return n >= lo && n <= hi ? n : def; }
-  var dateIn = document.getElementById("dc-date"), sub = document.getElementById("dc-sub"), sumEl = document.getElementById("dc-sum"), onlyIn = document.getElementById("dc-only"), btn = document.getElementById("dc-refresh");
-  dateIn.value = today(); dateIn.max = today();
-  var data = null, tagData = { frauds: [], loyal: [], loyalMin: 10, ok: false }, at = 0, busy = false;
-
-  function kindMap() {                 // New / Repeat of the customers of this day, from the saved "New vs repeat" copy
-    var m = {};
-    try { var sv = JSON.parse(ls("vavi_nr_" + dateIn.value + "_" + dateIn.value) || "null"); if (sv && sv.data) sv.data.customers.forEach(function (c) { c.orders.forEach(function (o) { m[o.orderNo] = c.kind; }); }); } catch (e) {}
-    return m;
-  }
-  function tagsFor(c) {
-    var t = [];
-    if (/vizianagaram|vijayanagaram|vizianagram|vijayanagram/i.test(c.address)) t.push({ cls: "dc-t-viz", text: "Vizianagaram" });
-    if (window.VaviFraud && tagData.frauds.length) {
-      var th = num("vavi_fraud_pct", 50, 100, 70), mr = num("vavi_ret_min", 2, 50, 2);
-      var fr = tagData.frauds.filter(function (x) { return x.type !== "returns" || x.returned >= mr; });
-      var m = window.VaviFraud.findMatches([{ awb: "x", customerName: c.name, customerAddress: c.address }], fr, th)[0];
-      if (m) t.unshift(m.fraud.type === "returns" ? { cls: "dc-t-ret", hide: 1, text: "High returns" } : { cls: "dc-t-fraud", hide: 1, text: "Fraud list" });
-    }
-    var mine = {}; c.orders.forEach(function (o) { mine[o.orderNo] = 1; });
-    tagData.loyal.forEach(function (l) {
-      if (t.some(function (x) { return x.cls === "dc-t-loy"; })) return;
-      var inDay = (l.orderNos || []).filter(function (n) { return mine[n]; }).length;
-      if (inDay && l.orders - inDay >= tagData.loyalMin) t.push({ cls: "dc-t-loy", hide: 1, text: "Gift" });
-    });
-    var bi = (data && data.badges || [])[data.customers.indexOf(c)];       // the sheet's numbers decide gift / high returns too, so the filter and the badge always agree
-    if (bi && bi.found) {
-      if (!t.some(function (x) { return x.cls === "dc-t-loy"; }) && bi.orders >= (window.VaviLoyalMin ? window.VaviLoyalMin() : 10)) t.push({ cls: "dc-t-loy", hide: 1, text: "Gift" });
-      if (!t.some(function (x) { return x.cls === "dc-t-ret" || x.cls === "dc-t-fraud"; }) && bi.returned >= num("vavi_ret_min", 2, 50, 2)) t.push({ cls: "dc-t-ret", hide: 1, text: "High returns" });
-    }
-    var kd = kindMap()[(c.orders[0] || {}).orderNo];
-    if (kd) t.push(kd === "repeat" ? { cls: "nr-t-rep", text: "Repeat customer" } : { cls: "nr-t-new", text: "New customer" });
-    if (c.count >= 2) t.push({ cls: "dc-t-multi", text: c.count + " orders today" });
-    return t;
-  }
-
-  function isAlert(t) { return t.cls !== "dc-t-multi" && t.cls !== "nr-t-new" && t.cls !== "nr-t-rep"; }
-  function render() {
-    host.textContent = "";
-    if (!data) return;
-    var isToday = data.date === today(), word = isToday ? "today" : "on " + dmy(data.date);
-    var list = data.customers.map(function (c) { return { c: c, tags: tagsFor(c) }; });
-    var multi = list.filter(function (x) { return x.c.count >= 2; }).length, tagged = list.filter(function (x) { return x.tags.some(isAlert); }).length;
-    sumEl.textContent = list.length + " customers · " + data.namedOrders + " sub orders " + word + " · " + multi + " with 2 or more orders · " + tagged + " needing attention" + (data.unnamed ? " · " + data.unnamed + " orders have no name saved" : "");
-    var shown = onlyIn.checked ? list.filter(function (x) { return x.c.count >= 2 || x.tags.some(isAlert); }) : list;
-    if (!shown.length) host.appendChild(el("p", "muted", onlyIn.checked ? "No customer needs attention " + word + "." : "No orders " + word + " in the sheet yet."));
-    shown.forEach(function (x) {
-      var c = x.c, row = el("div", "dc-row" + (x.tags.some(function (t) { return t.cls === "dc-t-fraud"; }) ? " dc-fraud" : ""));
-      var top = el("div", "dc-top"); top.appendChild(el("b", "", c.name)); top.appendChild(el("span", "dc-n", c.count + (c.count === 1 ? " sub order" : " sub orders"))); row.appendChild(top);
-      var vis = x.tags.filter(function (t) { return !t.hide; });
-      if (vis.length) { var tg = el("div", "dc-tags"); vis.forEach(function (t) { tg.appendChild(el("span", "dc-tag " + t.cls, t.text)); }); row.appendChild(tg); }
-      row.appendChild(el("div", "dc-addr", c.address + (c.address.indexOf(c.pincode) < 0 ? " – " + c.pincode : "")));
-      if (c.names && c.names.length) row.appendChild(el("small", "", "Name also written as: " + c.names.join(" / ")));
-      row.appendChild(el("div", "dc-prod", Object.keys(c.skus).map(function (k) { return k + " × " + c.skus[k]; }).join(" · ") + " · Rs " + Math.round(c.value).toLocaleString("en-IN")));
-      row.appendChild(el("small", "dc-nos", c.orders.map(function (o) { return o.orderNo; }).join(", ")));
-      if (window.VaviBadges) row.appendChild(window.VaviBadges.attach({ orderNo: c.orders[0] && c.orders[0].orderNo, name: c.name, address: c.address, pincode: c.pincode }, (data.badges || [])[data.customers.indexOf(c)]));
-      if (window.VaviHistoryButton) row.appendChild(window.VaviHistoryButton(row, { orderNo: c.orders[0] && c.orders[0].orderNo, name: c.name, address: c.address, pincode: c.pincode }));
-      host.appendChild(row);
-    });
-    sub.textContent = "Orders sent to the courier " + word + ". Last updated " + new Date(at).toLocaleTimeString("en-IN", { hour: "numeric", minute: "2-digit" }) + ".";
-  }
-
-  function load(force) {
-    if (!SH.connected()) { sub.textContent = "Connect your Google Sheet in Settings first."; return; }
-    var date = dateIn.value || today(), key = "vavi_daycust_" + date;
-    if (!force) { try { var sv = JSON.parse(ls(key) || "null"); if (sv && sv.data) { data = sv.data; at = sv.at; try { var tg = JSON.parse(ls("vavi_daycust_tags") || "null"); if (tg) tagData = { frauds: tg.frauds || [], loyal: tg.loyal || [], loyalMin: tg.loyalMin || 10, ok: true }; } catch (e) {} render(); if (Date.now() - at < 180000) return; } } catch (e) {} }
-    if (busy) return; busy = true; btn.disabled = true; if (!data || data.date !== date) { host.textContent = "Loading …"; data = null; }
-    var lmin = window.VaviLoyalMin ? window.VaviLoyalMin() : 10;
-    Promise.all([
-      SH.call("day_customers", { date: date }, { tries: 2 }),
-      SH.call("fraud_list", null, { tries: 2 }).catch(function () { return null; }),
-      SH.call("loyal", { min: lmin }, { tries: 2 }).catch(function () { return null; })
-    ]).then(function (r) {
-      data = r[0]; at = Date.now();
-      if (r[1]) tagData.frauds = r[1].frauds || []; if (r[2]) { tagData.loyal = r[2].customers || []; tagData.loyalMin = lmin; }
-      lsSet(key, JSON.stringify({ data: data, at: at }));
-      lsSet("vavi_daycust_tags", JSON.stringify({ frauds: tagData.frauds, loyal: tagData.loyal.slice(0, 300), loyalMin: tagData.loyalMin }));
-      try { var ks = []; for (var i = 0; i < localStorage.length; i++) { var kk = localStorage.key(i); if (kk && kk.indexOf("vavi_daycust_2") === 0) ks.push(kk); } ks.sort().reverse().slice(5).forEach(function (k) { localStorage.removeItem(k); }); } catch (e) {}
-      render();
-      if (!ls("vavi_nr_" + date + "_" + date)) SH.call("new_repeat", { from: date, to: date }, { tries: 1 }).then(function (n) { lsSet("vavi_nr_" + date + "_" + date, JSON.stringify({ data: n, at: Date.now() })); render(); }).catch(function () {});
-    }).catch(function (e) { if (!data) host.textContent = ""; sub.textContent = e.message + " Tap Refresh to try again."; })
-      .then(function () { busy = false; btn.disabled = false; });
-  }
-  // called after Send to Sheet: the day's list is saved on the phone, so opening the card is instant
-  window.VaviDayStore = function (r, lmin) {
-    if (!r || !r.today) return;
-    if (r.frauds) tagData.frauds = r.frauds;
-    if (r.loyal) { tagData.loyal = r.loyal.customers || []; tagData.loyalMin = lmin || tagData.loyalMin; }
-    var key = "vavi_daycust_" + r.today.date; at = Date.now();
-    lsSet(key, JSON.stringify({ data: r.today, at: at }));
-    lsSet("vavi_daycust_tags", JSON.stringify({ frauds: tagData.frauds, loyal: tagData.loyal.slice(0, 300), loyalMin: tagData.loyalMin }));
-    if (dateIn.value === r.today.date) { data = r.today; render(); }
-  };
-  btn.addEventListener("click", function () { load(true); });
-  dateIn.addEventListener("change", function () { data = null; load(false); });
-  onlyIn.addEventListener("change", render);
-  card.addEventListener("toggle", function () { if (card.open) load(false); });
-  if (card.open) setTimeout(function () { load(false); }, 400);
-  // refresh quietly after Send to Sheet (the app calls this when its background refresh finishes)
-})();
-</script>
-<script>
-(function () {
   var body = document.getElementById("dash-body"), bar = document.getElementById("ranges");
   if (!body || !bar) return;
   var KEY = "vavi_dash_layout", editing = false;
@@ -6439,7 +6333,7 @@ if (typeof module !== 'undefined' && module.exports) module.exports = api; else 
 (function () {
   var host = document.getElementById("health-card"), SH = window.VaviSheet;
   if (!host || !SH) return;
-  var EXPECT = "28 Nov 2026, 23:31", KEY = "vavi_health";
+  var EXPECT = "29 Nov 2026, 11:01", KEY = "vavi_health";
   function el(t, c, x) { var e = document.createElement(t); if (c) e.className = c; if (x != null) e.textContent = x; return e; }
   var MN = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
   function monthName(m) { var x = /^(\d{4})-(\d{2})/.exec(String(m || "")); return x ? MN[+x[2] - 1] + " " + x[1] : String(m || ""); }
@@ -6495,8 +6389,9 @@ if (typeof module !== 'undefined' && module.exports) module.exports = api; else 
 })();
 </script>
 <script>
+// Customers: one card for who ordered (today, yesterday, a period or a picked day), New vs Repeat, and every warning/badge
 (function () {
-  var SH = window.VaviSheet, host = document.getElementById("nr-list"), card = document.getElementById("f-nr");
+  var SH = window.VaviSheet, host = document.getElementById("cu-list"), card = document.getElementById("f-today");
   if (!SH || !host || !card) return;
   function el(t, c, x) { var e = document.createElement(t); if (c) e.className = c; if (x != null) e.textContent = x; return e; }
   function ls(k) { try { return localStorage.getItem(k); } catch (e) { return null; } }
@@ -6504,53 +6399,89 @@ if (typeof module !== 'undefined' && module.exports) module.exports = api; else 
   function key(d) { return d.getFullYear() + "-" + ("0" + (d.getMonth() + 1)).slice(-2) + "-" + ("0" + d.getDate()).slice(-2); }
   function dmy(k) { var p = String(k).split("-"); return p.length === 3 ? p[2] + "-" + p[1] + "-" + p[0] : k; }
   function ago(n) { var d = new Date(); d.setDate(d.getDate() - n); return key(d); }
-  var rangeIn = document.getElementById("nr-range"), dateIn = document.getElementById("nr-date"), kindIn = document.getElementById("nr-kind"), sub = document.getElementById("nr-sub"), sum = document.getElementById("nr-sum"), btn = document.getElementById("nr-refresh");
-  dateIn.max = key(new Date()); dateIn.value = key(new Date());
-  var data = null, at = 0, busy = false, shown = 40;
+  function num(k, lo, hi, def) { var n = parseInt(ls(k), 10); return n >= lo && n <= hi ? n : def; }
+  function pct(a, b) { return b ? Math.round(a / b * 100) : 0; }
+  var rangeBox = document.getElementById("cu-range"), kindBox = document.getElementById("cu-kind"), dateIn = document.getElementById("cu-date"), dateBox = document.getElementById("cu-datebox"),
+    sub = document.getElementById("cu-sub"), tiles = document.getElementById("cu-tiles"), btn = document.getElementById("cu-refresh");
+  dateIn.max = ago(0); dateIn.value = ago(0);
+  var range = ls("vavi_cu_range") || "today", kind = ls("vavi_cu_kind") || "all";
+  if (["today", "yesterday", "7", "30", "pick"].indexOf(range) < 0) range = "today";
+  if (["all", "new", "repeat", "multi", "warn"].indexOf(kind) < 0) kind = "all";
+  var data = null, at = 0, busy = false, shown = 40, frauds = [], rows = [];
+  try { var tg = JSON.parse(ls("vavi_daycust_tags") || "null"); if (tg && tg.frauds) frauds = tg.frauds; } catch (e) {}
+
   function period() {
-    var r = rangeIn.value;
-    if (r === "today") return [ago(0), ago(0)];
-    if (r === "yesterday") return [ago(1), ago(1)];
-    if (r === "7") return [ago(6), ago(0)];
-    if (r === "30") return [ago(29), ago(0)];
+    if (range === "today") return [ago(0), ago(0)];
+    if (range === "yesterday") return [ago(1), ago(1)];
+    if (range === "7") return [ago(6), ago(0)];
+    if (range === "30") return [ago(29), ago(0)];
     var d = dateIn.value || ago(0); return [d, d];
   }
-  dateIn.parentNode.hidden = rangeIn.value !== "pick";
   function ck(p) { return "vavi_nr_" + p[0] + "_" + p[1]; }
-  function pct(a, b) { return b ? Math.round(a / b * 100) : 0; }
+
+  // warnings that need a look: fraud list, high returns, gift, Vizianagaram (the sheet's numbers decide gift and high returns, the same as the badges)
+  function alertsFor(c, bi) {
+    var t = [];
+    if (/vizianagaram|vijayanagaram|vizianagram|vijayanagram/i.test(c.address)) t.push("viz");
+    if (window.VaviFraud && frauds.length) {
+      var th = num("vavi_fraud_pct", 50, 100, 70), mr = num("vavi_ret_min", 2, 50, 2);
+      var fr = frauds.filter(function (x) { return x.type !== "returns" || x.returned >= mr; });
+      var m = window.VaviFraud.findMatches([{ awb: "x", customerName: c.name, customerAddress: c.address }], fr, th)[0];
+      if (m) t.push(m.fraud.type === "returns" ? "ret" : "fraud");
+    }
+    if (bi && bi.found) {
+      if (bi.orders >= (window.VaviLoyalMin ? window.VaviLoyalMin() : 10)) t.push("gift");
+      if (t.indexOf("ret") < 0 && t.indexOf("fraud") < 0 && bi.returned >= num("vavi_ret_min", 2, 50, 2)) t.push("ret");
+    }
+    return t;
+  }
+  function build() {
+    rows = (data && data.customers || []).map(function (c, i) { var bi = (data.badges || [])[i]; return { c: c, bi: bi, al: alertsFor(c, bi) }; });
+    rows.sort(function (a, b) { return (b.al.length ? 1 : 0) - (a.al.length ? 1 : 0) || b.c.count - a.c.count; });
+  }
+  function match(x, k) {
+    return k === "all" || (k === "new" && x.c.kind === "new") || (k === "repeat" && x.c.kind === "repeat") || (k === "multi" && x.c.count >= 2) || (k === "warn" && x.al.length > 0);
+  }
+
+  function pressed(box, v) { Array.prototype.forEach.call(box.querySelectorAll("button"), function (b) { b.setAttribute("aria-pressed", b.getAttribute("data-v") === v ? "true" : "false"); }); }
+  function tile(n, label, cls) { var t = el("div", "cu-tile"); t.appendChild(el("b", cls || "", String(n))); t.appendChild(el("span", "", label)); return t; }
 
   function render() {
-    host.textContent = "";
+    host.textContent = ""; tiles.textContent = ""; kindBox.textContent = "";
+    pressed(rangeBox, range); dateBox.hidden = range !== "pick";
     if (!data) return;
-    var p = [data.from, data.to], word = data.from === data.to ? (data.from === ago(0) ? "today" : "on " + dmy(data.from)) : "from " + dmy(data.from) + " to " + dmy(data.to);
+    var word = data.from === data.to ? (data.from === ago(0) ? "today" : "on " + dmy(data.from)) : "from " + dmy(data.from) + " to " + dmy(data.to);
     var tot = data.newCount + data.repeatCount;
-    sum.textContent = "";
-    var bar = el("div", "nr-bar"), nb = el("div", "nr-b-new"), rb = el("div", "nr-b-rep");
-    nb.style.width = pct(data.newCount, tot) + "%"; rb.style.width = pct(data.repeatCount, tot) + "%"; bar.appendChild(nb); bar.appendChild(rb);
-    var nums = el("div", "nr-nums");
-    var a = el("div", "nr-n"); a.appendChild(el("b", "nr-c-new", String(data.newCount))); a.appendChild(el("span", "", " new (" + pct(data.newCount, tot) + "%) · " + data.newOrders + " orders")); nums.appendChild(a);
-    var b = el("div", "nr-n"); b.appendChild(el("b", "nr-c-rep", String(data.repeatCount))); b.appendChild(el("span", "", " repeat (" + pct(data.repeatCount, tot) + "%) · " + data.repeatOrders + " orders")); nums.appendChild(b);
-    sum.appendChild(nums); if (tot) sum.appendChild(bar);
+    tiles.appendChild(tile(tot, "customers · " + data.namedOrders + " orders"));
+    tiles.appendChild(tile(data.newCount, "new · " + pct(data.newCount, tot) + "%", "nr-c-new"));
+    tiles.appendChild(tile(data.repeatCount, "repeat · " + pct(data.repeatCount, tot) + "%", "nr-c-rep"));
+    if (tot) { var bar = el("div", "nr-bar cu-bar"), nb = el("div", "nr-b-new"), rb = el("div", "nr-b-rep"); nb.style.width = pct(data.newCount, tot) + "%"; rb.style.width = pct(data.repeatCount, tot) + "%"; bar.appendChild(nb); bar.appendChild(rb); tiles.appendChild(bar); }
+    var kinds = [["all", "All"], ["new", "New"], ["repeat", "Repeat"], ["multi", "2+ orders"], ["warn", "Warnings"]];
+    kinds.forEach(function (k) {
+      var n = rows.filter(function (x) { return match(x, k[0]); }).length;
+      var b = el("button", "", k[1]); b.type = "button"; b.setAttribute("data-v", k[0]); b.setAttribute("aria-pressed", kind === k[0] ? "true" : "false");
+      b.appendChild(el("small", "", String(n))); kindBox.appendChild(b);
+    });
     var extra = [];
-    if (data.newOrderedAgain) extra.push(data.newOrderedAgain + " new customer" + (data.newOrderedAgain > 1 ? "s" : "") + " ordered more than once");
-    if (data.unnamed) extra.push(data.unnamed + " orders have no name saved, so they are not counted");
-    if (extra.length) sum.appendChild(el("small", "", extra.join(" · ") + "."));
-    var kind = kindIn.value, list = data.customers.filter(function (c) { return kind === "all" || c.kind === kind; });
-    if (!list.length) host.appendChild(el("p", "muted", tot ? "No " + kind + " customers " + word + "." : "No named orders " + word + " in the sheet yet."));
-    list.slice(0, shown).forEach(function (c) {
-      var row = el("div", "dc-row"), top = el("div", "dc-top");
-      top.appendChild(el("b", "", c.name)); top.appendChild(el("span", "dc-n", c.count + (c.count === 1 ? " order" : " orders"))); row.appendChild(top);
+    if (data.unnamed) extra.push(data.unnamed + (data.unnamed === 1 ? " order has" : " orders have") + " no name saved, so " + (data.unnamed === 1 ? "it is" : "they are") + " not counted");
+    if (extra.length) host.appendChild(el("small", "", extra.join(" · ") + "."));
+    var list = rows.filter(function (x) { return match(x, kind); });
+    if (!list.length) host.appendChild(el("p", "muted", !tot ? "No named orders " + word + " in the sheet yet." : kind === "warn" ? "No customer with a warning " + word + "." : "No customers in this view " + word + "."));
+    list.slice(0, shown).forEach(function (x) {
+      var c = x.c, row = el("div", "dc-row" + (x.al.indexOf("fraud") >= 0 ? " dc-fraud" : "") + (c.count >= 2 ? " cu-multi" : ""));
+      var top = el("div", "dc-top"); top.appendChild(el("b", "", c.name)); top.appendChild(el("span", "dc-n", c.count + (c.count === 1 ? " order" : " orders"))); row.appendChild(top);
       var tg = el("div", "dc-tags");
       tg.appendChild(el("span", "dc-tag " + (c.kind === "repeat" ? "nr-t-rep" : "nr-t-new"), c.kind === "repeat" ? "Repeat customer" : "New customer"));
-      if (c.kind === "new" && c.count >= 2) tg.appendChild(el("span", "dc-tag dc-t-multi", "ordered " + c.count + " times"));
+      if (x.al.indexOf("viz") >= 0) tg.appendChild(el("span", "dc-tag dc-t-viz", "Vizianagaram"));
       row.appendChild(tg);
+      var who = { orderNo: c.orders[0] && c.orders[0].orderNo, name: c.name, address: c.address, pincode: c.pincode };
+      if (window.VaviBadges) row.appendChild(window.VaviBadges.attach(who, x.bi));
       row.appendChild(el("div", "dc-addr", c.address + (c.address.indexOf(c.pincode) < 0 ? " – " + c.pincode : "")));
       if (c.names && c.names.length) row.appendChild(el("small", "", "Name also written as: " + c.names.join(" / ")));
       if (c.earlier) row.appendChild(el("div", "dc-addr", "Before this: " + c.earlier.orders + (c.earlier.orders === 1 ? " order" : " orders") + " · first " + dmy(c.earlier.first) + " · last " + dmy(c.earlier.last)));
       row.appendChild(el("div", "dc-prod", Object.keys(c.skus).map(function (k) { return k + " × " + c.skus[k]; }).join(" · ") + " · Rs " + Math.round(c.value).toLocaleString("en-IN")));
       row.appendChild(el("small", "dc-nos", c.orders.map(function (o) { return (data.from === data.to ? "" : dmy(o.date).slice(0, 5) + " ") + o.orderNo; }).join(", ")));
-      if (window.VaviBadges) row.appendChild(window.VaviBadges.attach({ orderNo: c.orders[0] && c.orders[0].orderNo, name: c.name, address: c.address, pincode: c.pincode }, (data.badges || [])[data.customers.indexOf(c)]));
-      if (window.VaviHistoryButton) row.appendChild(window.VaviHistoryButton(row, { orderNo: c.orders[0] && c.orders[0].orderNo, name: c.name, address: c.address, pincode: c.pincode }));
+      if (window.VaviHistoryButton) row.appendChild(window.VaviHistoryButton(row, who));
       host.appendChild(row);
     });
     if (list.length > shown) { var more = el("button", "btn ghost", "Show more (" + (list.length - shown) + " left)"); more.type = "button"; more.addEventListener("click", function () { shown += 40; render(); }); host.appendChild(more); }
@@ -6560,29 +6491,35 @@ if (typeof module !== 'undefined' && module.exports) module.exports = api; else 
   function load(force) {
     if (!SH.connected()) { sub.textContent = "Connect your Google Sheet in Settings first."; return; }
     var p = period(), k = ck(p); shown = 40;
-    if (!force) { try { var sv = JSON.parse(ls(k) || "null"); if (sv && sv.data) { data = sv.data; at = sv.at; render(); if (Date.now() - at < 180000) return; } } catch (e) {} }
+    if (!force) { try { var sv = JSON.parse(ls(k) || "null"); if (sv && sv.data && sv.data.customers) { data = sv.data; at = sv.at; build(); render(); if (Date.now() - at < 180000) return; } } catch (e) {} }
     if (busy) return; busy = true; btn.disabled = true;
-    if (!data || data.from !== p[0] || data.to !== p[1]) { host.textContent = "Loading …"; data = null; sum.textContent = ""; }
-    SH.call("new_repeat", { from: p[0], to: p[1] }, { tries: 2 }).then(function (r) {
-      if (!r || !r.customers) throw new Error("The sheet script needs the new version (paste it and deploy a new version).");
-      data = r; at = Date.now(); lsSet(k, JSON.stringify({ data: r, at: at }));
+    if (!data || data.from !== p[0] || data.to !== p[1]) { host.textContent = "Loading …"; data = null; tiles.textContent = ""; kindBox.textContent = ""; }
+    Promise.all([
+      SH.call("new_repeat", { from: p[0], to: p[1] }, { tries: 2 }),
+      SH.call("fraud_list", null, { tries: 2 }).catch(function () { return null; })
+    ]).then(function (r) {
+      if (!r[0] || !r[0].customers) throw new Error("The sheet script needs the new version (paste it and deploy a new version).");
+      data = r[0]; at = Date.now(); lsSet(k, JSON.stringify({ data: data, at: at }));
+      if (r[1]) { frauds = r[1].frauds || []; lsSet("vavi_daycust_tags", JSON.stringify({ frauds: frauds })); }
       try { var ks = []; for (var i = 0; i < localStorage.length; i++) { var kk = localStorage.key(i); if (kk && kk.indexOf("vavi_nr_2") === 0) ks.push(kk); } ks.sort().reverse().slice(6).forEach(function (x) { localStorage.removeItem(x); }); } catch (e) {}
-      render();
+      build(); render();
     }).catch(function (e) { if (!data) host.textContent = ""; sub.textContent = e.message + " Tap Refresh to try again."; })
       .then(function () { busy = false; btn.disabled = false; });
   }
-  // called after Send to Sheet: today's split is saved on the phone, so opening the card is instant
+  // called after Send to Sheet: today's list is saved on the phone, so opening the card is instant
   window.VaviNrStore = function (r) {
     if (!r || !r.from) return;
     at = Date.now(); lsSet("vavi_nr_" + r.from + "_" + r.to, JSON.stringify({ data: r, at: at }));
-    var p = period(); if (p[0] === r.from && p[1] === r.to) { data = r; render(); }
+    var p = period(); if (p[0] === r.from && p[1] === r.to) { data = r; build(); render(); }
   };
+  window.VaviDayStore = function (r) { if (r && r.frauds) { frauds = r.frauds; lsSet("vavi_daycust_tags", JSON.stringify({ frauds: frauds })); if (data) { build(); render(); } } };
   btn.addEventListener("click", function () { load(true); });
-  rangeIn.addEventListener("change", function () { dateIn.parentNode.hidden = rangeIn.value !== "pick"; data = null; load(false); });
+  rangeBox.addEventListener("click", function (e) { var b = e.target.closest("button"); if (!b) return; range = b.getAttribute("data-v"); lsSet("vavi_cu_range", range); data = null; render(); load(false); });
+  kindBox.addEventListener("click", function (e) { var b = e.target.closest("button"); if (!b) return; kind = b.getAttribute("data-v"); lsSet("vavi_cu_kind", kind); shown = 40; render(); });
   dateIn.addEventListener("change", function () { data = null; load(false); });
-  kindIn.addEventListener("change", function () { shown = 40; render(); });
   card.addEventListener("toggle", function () { if (card.open) load(false); });
-  if (card.open) setTimeout(function () { load(false); }, 600);
+  pressed(rangeBox, range); dateBox.hidden = range !== "pick";
+  if (card.open) setTimeout(function () { load(false); }, 500);
 })();
 </script>
 </body>

@@ -2220,6 +2220,12 @@ i.im-l0 { display: inline-block; width: 14px; height: 14px; border-radius: 3px; 
 .ska-sum { font-size: 0.85rem; opacity: 0.85; margin-left: auto; margin-right: 10px; white-space: nowrap; }
 .ska-h { margin: 12px 0 4px; font-size: 0.95rem; }
 .ska-sz { display: block; margin: -4px 0 4px 6px; opacity: 0.85; }
+
+.vsb { display: inline; }
+.st-diff { border-color: var(--s2); background: color-mix(in srgb, var(--s2) 22%, var(--surface)); }
+.vse { border: 0; background: none; color: var(--muted); font-size: 0.95rem; padding: 0 6px; cursor: pointer; min-height: 0; }
+.vsrow { display: flex; flex-wrap: wrap; gap: 6px; padding: 6px 0; }
+.vsc.on { border-color: var(--s3); background: color-mix(in srgb, var(--s3) 18%, var(--surface)); }
 </style>
 </head>
 <body>
@@ -3919,9 +3925,8 @@ i.im-l0 { display: inline-block; width: 14px; height: 14px; border-radius: 3px; 
       pr.appendChild(el("div", "", "First order " + V.shortDate(c.first) + " " + c.first.slice(0, 4) + ", latest " + V.shortDate(c.last) + " " + c.last.slice(0, 4) + "."));
       (c.list || []).forEach(function (o) {
         var ln = el("div", "rc-line");
-        if (o.st) ln.appendChild(el("span", "st-badge st-" + o.st, STL[o.st] || o.st));
         ln.appendChild(document.createTextNode(V.shortDate(o.date) + " " + o.date.slice(0, 4) + " · " + o.sku + (o.qty > 1 ? " × " + o.qty : "") + " · " + rs(o.value) + " · " + o.payment + " · " + o.orderNo));
-        pr.appendChild(ln);
+        pr.appendChild(ln); if (window.VaviStatus) window.VaviStatus.line(o, ln);
       });
       if (c.list.length < c.orders) pr.appendChild(el("small", "", "Showing the latest " + c.list.length + " orders."));
       it.appendChild(pr); rh.appendChild(it);
@@ -3966,9 +3971,8 @@ i.im-l0 { display: inline-block; width: 14px; height: 14px; border-radius: 3px; 
       var STL = { paid: "Paid", shipped: "Shipped, paid", rto: "RTO", returned: "Returned", cancelled: "Cancelled", pending: "Not updated yet" };
       list.forEach(function (o) {
         var ln = el("div", "rc-line");
-        if (o.st) ln.appendChild(el("span", "st-badge st-" + o.st, STL[o.st] || o.st));
         ln.appendChild(document.createTextNode(V.shortDate(o.date) + " " + o.date.slice(0, 4) + " · " + o.sku + (o.qty > 1 ? " × " + o.qty : "") + " · " + rs(o.value) + " · " + o.payment + " · " + o.orderNo));
-        pr.appendChild(ln);
+        pr.appendChild(ln); if (window.VaviStatus) window.VaviStatus.line(o, ln);
       });
       if (list.length < c.orders) pr.appendChild(el("small", "", "Showing the latest " + list.length + " orders."));
       it.appendChild(pr); rh.appendChild(it);
@@ -4239,8 +4243,8 @@ i.im-l0 { display: inline-block; width: 14px; height: 14px; border-radius: 3px; 
       if (h.address) panel.appendChild(el("small", "", "Address: " + h.address + (h.pincode && h.address.indexOf(h.pincode) < 0 ? " – " + h.pincode : "")));
       if (h.names && h.names.length) panel.appendChild(el("small", "", "Name also written as: " + h.names.join(" / ")));
       h.list.forEach(function (o) {
-        var ln = el("div", "fm-hl"); if (o.st) ln.appendChild(el("span", "st-badge st-" + o.st, STL[o.st] || o.st));
-        ln.appendChild(document.createTextNode(" " + dshort(o.date) + " · " + (o.sku || "") + (o.qty > 1 ? " × " + o.qty : "") + " · " + rs(o.value) + " · " + (o.payment || "") + " · " + o.orderNo)); panel.appendChild(ln);
+        var ln = el("div", "fm-hl");
+        ln.appendChild(document.createTextNode(" " + dshort(o.date) + " · " + (o.sku || "") + (o.qty > 1 ? " × " + o.qty : "") + " · " + rs(o.value) + " · " + (o.payment || "") + " · " + o.orderNo)); panel.appendChild(ln); if (window.VaviStatus) window.VaviStatus.line(o, ln);
       });
       if (h.orders > h.list.length) panel.appendChild(el("small", "", "Showing the latest " + h.list.length + " orders."));
       if (h.paymentMonths && h.paymentMonths.length) panel.appendChild(el("small", "", "Status comes from your saved payment months (" + h.paymentMonths.join(", ") + ")."));
@@ -5337,8 +5341,11 @@ i.im-l0 { display: inline-block; width: 14px; height: 14px; border-radius: 3px; 
     if (o.st) {
       var STL = { paid: "Paid", shipped: "Shipped, paid", rto: "RTO", returned: "Returned", cancelled: "Cancelled", pending: "Not updated yet" };
       var sl = el("div", "sr-line"); sl.appendChild(el("span", "sr-k", "Payment status"));
-      var sv = el("span", "sr-v"); sv.appendChild(el("span", "st-badge st-" + o.st, STL[o.st] || o.st));
-      if (o.sm) sv.appendChild(document.createTextNode(" " + o.sm)); sl.appendChild(sv); c.appendChild(sl);
+      var sv = el("span", "sr-v"), bw = window.VaviStatus ? window.VaviStatus.badge(o) : el("span", "st-badge st-" + o.st, STL[o.st] || o.st);
+      sv.appendChild(bw);
+      if (o.sm) sv.appendChild(document.createTextNode(" " + o.sm));
+      var eb = window.VaviStatus ? window.VaviStatus.edit(o, sl, function () { return bw; }) : null; if (eb) sv.appendChild(eb);
+      sl.appendChild(sv); c.appendChild(sl);
     }
     line(c, "Customer", o.name);
     if (o.address) line(c, "Address", o.address, true); else line(c, "Pincode", o.pincode);
@@ -5374,7 +5381,7 @@ i.im-l0 { display: inline-block; width: 14px; height: 14px; border-radius: 3px; 
 // App version and "new version available" notice (standalone page only). The page checks its own address for a newer build.
 (function () {
   if (window.claude && window.claude.use) return;
-  var VAVI_APP_VERSION="29 Nov 2026, 19:46"; window.VaviAppVersion = VAVI_APP_VERSION;
+  var VAVI_APP_VERSION="2 Dec 2026, 21:47"; window.VaviAppVersion = VAVI_APP_VERSION;
   function $(id) { return document.getElementById(id); }
   function el(tag, cls, text) { var n = document.createElement(tag); if (cls) n.className = cls; if (text !== undefined) n.textContent = text; return n; }
   var banner = $("upd-banner"), host = $("ver-card"), lastCheck = 0, newVer = "", showVn = function () {};
@@ -5968,11 +5975,14 @@ if (typeof module !== 'undefined' && module.exports) module.exports = api; else 
       rows.forEach(function (x) { if (x[3]) map[x[0]] = x[3]; });
       var parts = Object.keys(r.counts).sort().map(function (k) { return int.format(r.counts[k]) + " " + k.toLowerCase().replace(/_/g, " "); }).join(", ");
       if (!SH.connected()) { say("ok", "Read " + int.format(rows.length) + " orders (" + parts + "). Your sheet is not connected, so this is used now but not saved."); return done(map, rows); }
-      var CH = 1500, n = 0, added = 0;
+      var CH = 1500, n = 0, added = 0, hid = 0;
       function next() {
-        if (n >= rows.length) { say("ok", "Saved " + int.format(rows.length) + " orders in your sheet (Order Info tab): " + parts + "."); return done(map, rows); }
+        if (n >= rows.length) {
+          try { localStorage.setItem("vavi_cu_dirty", "1"); Object.keys(localStorage).forEach(function (k) { if (k.indexOf("vavi_nr_") === 0) localStorage.removeItem(k); }); } catch (e) {}
+          say("ok", "Saved " + int.format(rows.length) + " orders in your sheet (Order Info tab): " + parts + "." + (hid ? " " + int.format(hid) + " cancelled order" + (hid === 1 ? "" : "s") + " in your sheet are now left out of customer histories and counts." : "")); return done(map, rows);
+        }
         say("", "Saving to your sheet … " + int.format(Math.min(n + CH, rows.length)) + " of " + int.format(rows.length));
-        return SH.call("orderinfo_save", { rows: rows.slice(n, n + CH) }, { tries: 3 }).then(function (x) { added += x.added || 0; n += CH; return next(); });
+        return SH.call("orderinfo_save", { rows: rows.slice(n, n + CH) }, { tries: 3 }).then(function (x) { added += x.added || 0; hid = x.cancelledInSheet || 0; n += CH; return next(); });
       }
       return next();
     }).catch(function (e) { say("bad", (e && e.message ? e.message : String(e)) + " Nothing was changed."); });
@@ -6282,6 +6292,61 @@ if (typeof module !== 'undefined' && module.exports) module.exports = api; else 
 
 </script>
 <script>
+/* Manual status: tap the pencil on an order to set Paid / Active / Returned by hand. The payment month wins once it is saved; a difference is flagged. */
+(function () {
+  var STL = { paid: "Paid", shipped: "Shipped, paid", rto: "RTO", returned: "Returned", cancelled: "Cancelled", lost: "Lost", pending: "Not updated yet" };
+  var MAN = { paid: "Paid", active: "Active", returned: "Returned" };
+  function mk(t, c, x) { var e = document.createElement(t); if (c) e.className = c; if (x != null) e.textContent = x; return e; }
+  function differs(man, st) { return (man === "paid" && ["returned", "rto", "cancelled", "lost"].indexOf(st) >= 0) || (man === "returned" && st === "paid"); }
+  function badge(o) {
+    var w = mk("span", "vsb");
+    var only = o.man && !o.sm;
+    var b = mk("span", "st-badge st-" + (o.st || "pending"), only ? MAN[o.man] + " (you)" : (STL[o.st] || o.st || ""));
+    w.appendChild(b);
+    if (o.man && o.mm) w.appendChild(mk("span", "st-badge st-diff", "\u26A0 you set " + MAN[o.man]));
+    return w;
+  }
+  function wipeCaches() {
+    try { localStorage.setItem("vavi_cu_dirty", "1"); Object.keys(localStorage).forEach(function (k) { if (k.indexOf("vavi_nr_") === 0) localStorage.removeItem(k); }); } catch (e) {}
+  }
+  // edit button for one order line. ln = the line element, bw = the badge wrapper to replace, o = the order object
+  function edit(o, ln, getBw, after) {
+    if (!o || !o.orderNo || o.archived) return null;
+    var btn = mk("button", "vse", "\u270E"); btn.type = "button"; btn.title = "Set status by hand"; btn.setAttribute("aria-label", "Set status by hand");
+    var row = null;
+    function close() { if (row) { row.remove(); row = null; } }
+    function save(s) {
+      var SH = window.VaviSheet; if (!SH) return;
+      row.textContent = "Saving \u2026";
+      SH.call("manual_status", { orderNo: o.orderNo, status: s }).then(function () {
+        if (!s) { delete o.man; delete o.mm; if (!o.sm) o.st = "pending"; }
+        else { o.man = s; if (o.sm) o.mm = differs(s, o.st) ? 1 : 0; else { o.st = s === "active" ? "pending" : s; o.mm = 0; } }
+        var old = getBw(), nw = badge(o); if (old && old.parentNode) old.parentNode.replaceChild(nw, old);
+        wipeCaches(); close(); if (after) after(o);
+      }).catch(function (e) { row.textContent = ""; row.appendChild(mk("small", "bad", (e && e.message) || "Could not save")); });
+    }
+    btn.addEventListener("click", function () {
+      if (row) { close(); return; }
+      row = mk("div", "vsrow"); var cur = o.man || "";
+      [["paid", "Paid"], ["active", "Active"], ["returned", "Returned"]].forEach(function (p) {
+        var c = mk("button", "btn sm ghost vsc" + (cur === p[0] ? " on" : ""), p[1]); c.type = "button"; c.addEventListener("click", function () { save(p[0]); }); row.appendChild(c);
+      });
+      if (cur) { var x = mk("button", "btn sm ghost vsc", "Clear"); x.type = "button"; x.addEventListener("click", function () { save(""); }); row.appendChild(x); }
+      ln.parentNode.insertBefore(row, ln.nextSibling);
+    });
+    return btn;
+  }
+  // one call for a history line: puts the badge first and the pencil last
+  function line(o, ln) {
+    var bw = badge(o); ln.insertBefore(bw, ln.firstChild);
+    var b = edit(o, ln, function () { return bw; });
+    if (b) { ln.appendChild(document.createTextNode(" ")); ln.appendChild(b); }
+    return bw;
+  }
+  window.VaviStatus = { badge: badge, edit: edit, line: line, labels: STL };
+})();
+</script>
+<script>
 /* big numbers shrink to fit their box (profit, dashboard and label totals) */
 (function () {
   function fit(e) {
@@ -6389,7 +6454,7 @@ if (typeof module !== 'undefined' && module.exports) module.exports = api; else 
 (function () {
   var host = document.getElementById("health-card"), SH = window.VaviSheet;
   if (!host || !SH) return;
-  var EXPECT = "29 Nov 2026, 19:46", KEY = "vavi_health";
+  var EXPECT = "2 Dec 2026, 21:47", KEY = "vavi_health";
   function el(t, c, x) { var e = document.createElement(t); if (c) e.className = c; if (x != null) e.textContent = x; return e; }
   var MN = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
   function monthName(m) { var x = /^(\d{4})-(\d{2})/.exec(String(m || "")); return x ? MN[+x[2] - 1] + " " + x[1] : String(m || ""); }

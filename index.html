@@ -5381,7 +5381,7 @@ i.im-l0 { display: inline-block; width: 14px; height: 14px; border-radius: 3px; 
 // App version and "new version available" notice (standalone page only). The page checks its own address for a newer build.
 (function () {
   if (window.claude && window.claude.use) return;
-  var VAVI_APP_VERSION="4 Dec 2026, 08:55"; window.VaviAppVersion = VAVI_APP_VERSION;
+  var VAVI_APP_VERSION="4 Dec 2026, 21:43"; window.VaviAppVersion = VAVI_APP_VERSION;
   function $(id) { return document.getElementById(id); }
   function el(tag, cls, text) { var n = document.createElement(tag); if (cls) n.className = cls; if (text !== undefined) n.textContent = text; return n; }
   var banner = $("upd-banner"), host = $("ver-card"), lastCheck = 0, newVer = "", showVn = function () {};
@@ -6456,7 +6456,7 @@ if (typeof module !== 'undefined' && module.exports) module.exports = api; else 
 (function () {
   var host = document.getElementById("health-card"), SH = window.VaviSheet;
   if (!host || !SH) return;
-  var EXPECT = "4 Dec 2026, 08:55", KEY = "vavi_health";
+  var EXPECT = "4 Dec 2026, 21:43", KEY = "vavi_health";
   function el(t, c, x) { var e = document.createElement(t); if (c) e.className = c; if (x != null) e.textContent = x; return e; }
   var MN = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
   function monthName(m) { var x = /^(\d{4})-(\d{2})/.exec(String(m || "")); return x ? MN[+x[2] - 1] + " " + x[1] : String(m || ""); }
@@ -6818,7 +6818,12 @@ if (typeof module !== 'undefined' && module.exports) module.exports = api; else 
   }
 
   // today has no orders yet: the latest saved day is shown instead, so the card is never empty or slow in the morning
+  function todayHasOrders() {   // the Dashboard's saved copy knows how many orders were sent today
+    try { var c = JSON.parse(ls("vavi_dash_cache") || "null"), t = ago(0); if (c && c.days) { var d = c.days.filter(function (x) { return x.d === t; })[0]; return !!(d && d.total > 0); } } catch (e) {}
+    return false;
+  }
   function useFallback(pre, post) {
+    if (todayHasOrders()) return false;
     try {
       var best = ""; for (var i = 0; i < localStorage.length; i++) { var kk = localStorage.key(i); if (kk && /^vavi_nr_(\d{4}-\d{2}-\d{2})_\1$/.test(kk) && kk < "vavi_nr_" + ago(0) && kk > best) best = kk; }
       var fb = best ? JSON.parse(ls(best) || "null") : null;

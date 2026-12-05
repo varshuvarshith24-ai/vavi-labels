@@ -3633,26 +3633,28 @@ i.im-l0 { display: inline-block; width: 14px; height: 14px; border-radius: 3px; 
         function cuRetry(n) {
           if (lsGet("vavi_cu_dirty") !== "1" || n > 9) return;
           setTimeout(function () {
-            call("refresh_all", { write: true, min: mn, loyalMin: lmin, date: dk }, { tries: 2 }).then(function (r) { if (!r || !r.nr) throw new Error("not ready"); applyAll(r); }).catch(function () { cuRetry(n + 1); });
+            call("refresh_all", { write: false, min: mn, loyalMin: lmin, date: dk }, { tries: 2 }).then(function (r) { if (!r || !r.nr) throw new Error("not ready"); applyAll(r); }).catch(function () { cuRetry(n + 1); });
           }, Math.min(15000 * (n + 1), 120000));
         }
         var dn = new Date(), dk = dn.getFullYear() + "-" + ("0" + (dn.getMonth() + 1)).slice(-2) + "-" + ("0" + dn.getDate()).slice(-2);
-        call("refresh_all", { write: true, min: mn, loyalMin: lmin, date: dk }, { tries: 2 }).then(function (r) {
-          // one read of the sheet fed all of these
-          if (r.repeat) { repAt = Date.now(); lsSet(LS_REP, JSON.stringify({ data: r.repeat, at: repAt })); repDone = true; if (isOpen("f-rep")) renderRep(r.repeat, ""); }
-          if (r.returners) { retAt = Date.now(); lsSet(LS_RET, JSON.stringify({ min: mn, data: r.returners, at: retAt })); retDone = true; if (isOpen("f-ret")) renderRet(r.returners, ""); }
-          if (r.loyal && window.VaviSetLoyal) window.VaviSetLoyal(lmin, r.loyal.customers);
-          try { if (r.nr && window.VaviNrStore) window.VaviNrStore(r.nr); else cuRetry(0); } catch (e) {}
-          try { if (r.today && window.VaviDayStore) window.VaviDayStore(r, lmin); } catch (e) {}
-          setMsg("send-note", t + " Repeat Customers tab is up to date" + (r.sheetRows ? " (" + r.sheetRows + " customers)." : "."), res.invalid > 0 || !!res.summaryError);
-        }).catch(function () {
-          cuRetry(0);
-          setMsg("send-note", t + " The Repeat Customers tab will update by itself in about a minute.", res.invalid > 0 || !!res.summaryError);
-        }).then(function () { return call("stats", { fresh: true }, { tries: 2 }); }).then(function (s) {
+        // 1) the Dashboard first (it is what you look at), 2) the customer lists, 3) the sheet tabs last (the slow part)
+        call("stats", { fresh: true }, { tries: 2 }).then(function (s) {
           state.days = s.days || []; state.updated = Date.now(); state.fromCache = false; noteSent(s.lastSent);
           lsSet(LS_CACHE, JSON.stringify({ days: state.days, updated: state.updated }));
           drawHome(); setUpdated();
         }).catch(function () {}).then(function () {
+          return call("refresh_all", { write: false, min: mn, loyalMin: lmin, date: dk }, { tries: 2 }).then(function (r) {
+            applyAll(r); if (!r || !r.nr) cuRetry(0);
+            setMsg("send-note", t + " Customers are up to date. Saving the Repeat Customers tab …", res.invalid > 0 || !!res.summaryError);
+          }).catch(function () {
+            cuRetry(0);
+            setMsg("send-note", t + " The customer lists will update by themselves in about a minute.", res.invalid > 0 || !!res.summaryError);
+          });
+        }).then(function () {
+          return call("refresh_all", { writeOnly: true, min: mn, loyalMin: lmin, date: dk }, { tries: 2 }).then(function (w) {
+            setMsg("send-note", t + " Repeat Customers tab is up to date" + (w && w.sheetRows ? " (" + w.sheetRows + " customers)." : "."), res.invalid > 0 || !!res.summaryError);
+          }).catch(function () {});
+        }).then(function () {
           try { if (window.VaviWarmFraud) window.VaviWarmFraud(); } catch (e) {}   // only the small fraud list is left to fetch
         });
       }
@@ -5381,7 +5383,7 @@ i.im-l0 { display: inline-block; width: 14px; height: 14px; border-radius: 3px; 
 // App version and "new version available" notice (standalone page only). The page checks its own address for a newer build.
 (function () {
   if (window.claude && window.claude.use) return;
-  var VAVI_APP_VERSION="4 Dec 2026, 21:43"; window.VaviAppVersion = VAVI_APP_VERSION;
+  var VAVI_APP_VERSION="5 Dec 2026, 16:53"; window.VaviAppVersion = VAVI_APP_VERSION;
   function $(id) { return document.getElementById(id); }
   function el(tag, cls, text) { var n = document.createElement(tag); if (cls) n.className = cls; if (text !== undefined) n.textContent = text; return n; }
   var banner = $("upd-banner"), host = $("ver-card"), lastCheck = 0, newVer = "", showVn = function () {};
@@ -6456,7 +6458,7 @@ if (typeof module !== 'undefined' && module.exports) module.exports = api; else 
 (function () {
   var host = document.getElementById("health-card"), SH = window.VaviSheet;
   if (!host || !SH) return;
-  var EXPECT = "4 Dec 2026, 21:43", KEY = "vavi_health";
+  var EXPECT = "5 Dec 2026, 16:53", KEY = "vavi_health";
   function el(t, c, x) { var e = document.createElement(t); if (c) e.className = c; if (x != null) e.textContent = x; return e; }
   var MN = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
   function monthName(m) { var x = /^(\d{4})-(\d{2})/.exec(String(m || "")); return x ? MN[+x[2] - 1] + " " + x[1] : String(m || ""); }
@@ -6503,7 +6505,7 @@ if (typeof module !== 'undefined' && module.exports) module.exports = api; else 
     SH.call("health", {}, { tries: 2 }).then(function (r) {
       var at = Date.now(); try { localStorage.setItem(KEY, JSON.stringify({ r: r, at: at })); } catch (e) {} render(r, at);
     }).catch(function (e) { render(null, Date.now(), /unknown|action/i.test(e.message || "") ? "old" : (e.message || "error")); })
-      .then(function () { busy = false; btn.disabled = false; });
+      .then(function () { busy = false; btn.disabled = false; btn.textContent = "Refresh"; });
   }
   var sv = null; try { sv = JSON.parse(localStorage.getItem(KEY) || "null"); } catch (e) {}
   if (sv && sv.r) render(sv.r, sv.at); else render(null, 0, "not checked yet");
@@ -6844,7 +6846,7 @@ if (typeof module !== 'undefined' && module.exports) module.exports = api; else 
       } catch (e) {}
     }
     if (busy) { if (!data) host.textContent = "Loading …"; return; }
-    busy = true; btn.disabled = true;
+    busy = true; btn.disabled = true; btn.textContent = "Updating …";
     if (!data || (data.from !== p[0] || data.to !== p[1]) && !fbNote) { host.textContent = "Loading …"; data = null; tiles.textContent = ""; kindBox.textContent = ""; }
     Promise.all([
       SH.call("new_repeat", { from: p[0], to: p[1] }, { tries: 2 }),
@@ -6879,7 +6881,7 @@ if (typeof module !== 'undefined' && module.exports) module.exports = api; else 
   function warm() {
     if (!SH.connected() || busy || card.open) return;
     var t = ago(0), sv = null; try { sv = JSON.parse(ls("vavi_nr_" + t + "_" + t) || "null"); } catch (e) {}
-    if (sv && sv.at > (Number(ls("vavi_cu_stale")) || 0) && Date.now() - sv.at < 1800000) return;
+    if (sv && sv.at > (Number(ls("vavi_cu_stale")) || 0) && Date.now() - sv.at < 600000) return;
     busy = true; window.VaviCuRefresh().catch(function () {}).then(function () { busy = false; });
   }
   setTimeout(warm, 4000);

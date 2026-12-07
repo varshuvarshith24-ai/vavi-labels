@@ -2338,6 +2338,7 @@ i.im-l0 { display: inline-block; width: 14px; height: 14px; border-radius: 3px; 
       <label>From <input type="date" id="d-from"></label>
       <label>To <input type="date" id="d-to"></label>
     </div>
+    <p id="dash-cust-link" hidden><button class="btn ghost sm" id="dash-cust-btn" type="button">Customer summary</button></p>
     <div class="note info" id="dash-msg" role="status" hidden></div>
     <div class="stack" id="dash-body" hidden>
       <section class="card" aria-label="Summary">
@@ -2345,16 +2346,6 @@ i.im-l0 { display: inline-block; width: 14px; height: 14px; border-radius: 3px; 
         <div class="hero-l" id="hero-l"></div>
         <div class="stats" id="dash-stats"></div>
       </section>
-      <details class="card fold" id="f-today" open><summary><h2>Customers</h2></summary><div class="fold-body">
-        <div class="rep-bar"><p class="sub" id="cu-sub"></p><button class="btn ghost sm" id="cu-refresh" type="button">Refresh</button></div>
-        <div class="cu-chips" id="cu-range" role="group" aria-label="Period">
-          <button type="button" data-v="today">Today</button><button type="button" data-v="yesterday">Yesterday</button><button type="button" data-v="7">7 days</button><button type="button" data-v="30">30 days</button><button type="button" data-v="pick">Pick a day</button>
-        </div>
-        <div class="field" id="cu-datebox" hidden><label for="cu-date">Day</label><input type="date" id="cu-date"></div>
-        <div class="cu-tiles" id="cu-tiles"></div>
-        <div class="cu-chips" id="cu-kind" role="group" aria-label="Show"></div>
-        <div class="stack" id="cu-list" style="gap:10px"></div>
-      </div></details>
       <details class="card fold" id="f-day" open><summary><h2 id="h-day">Orders per day</h2></summary><div class="fold-body">
         <p class="sub" id="sub-day"></p>
         <div class="chart" id="chart-day"></div>
@@ -2386,17 +2377,6 @@ i.im-l0 { display: inline-block; width: 14px; height: 14px; border-radius: 3px; 
         <div id="states-map" hidden></div>
         <div class="ska-panel" id="states-panel" hidden></div>
         <p class="muted" id="note-states">State comes from the pincode.</p>
-      </div></details>
-      <details class="card fold" id="f-rep" open><summary><h2 id="h-rep">Repeat customers</h2></summary><div class="fold-body">
-        <div class="rep-bar"><p class="sub" id="sub-rep"></p><button class="btn ghost sm" id="rep-refresh" type="button">Refresh</button></div>
-        <div class="stack" id="rep" style="gap:10px"></div>
-        <p class="muted" id="note-rep"></p>
-      </div></details>
-      <details class="card fold" id="f-ret"><summary><h2>Frequent returners</h2></summary><div class="fold-body">
-        <div class="rep-bar"><p class="sub" id="sub-ret"></p><button class="btn ghost sm" id="ret-refresh" type="button">Refresh</button></div>
-        <label class="muted" style="display:flex;gap:8px;align-items:center">Show customers with at least <select id="ret-min"><option value="2">2</option><option value="3">3</option><option value="5">5</option></select> returned orders (RTO is not counted)</label>
-        <div class="stack" id="ret" style="gap:10px"></div>
-        <p class="muted" id="note-ret"></p>
       </div></details>
       <details class="card fold" id="f-table"><summary><h2>Daily table</h2></summary><div class="fold-body">
           <div class="tablewrap"><table id="dash-table"></table></div>
@@ -2486,6 +2466,35 @@ i.im-l0 { display: inline-block; width: 14px; height: 14px; border-radius: 3px; 
         <p class="help">Monthly profit = sum of line profits − ads cost (Ads Cost sheet, including GST, deducted once). GST payable, TCS/TDS credits and fixed expenses are not included.</p></div>
       </details>
     </section>
+  </div>
+
+  <div id="cust-view" class="stack" hidden>
+    <details class="card fold" id="f-today" open><summary><h2>Customer summary</h2></summary><div class="fold-body">
+      <div class="rep-bar"><p class="sub" id="cu-sub"></p><button class="btn ghost sm" id="cu-refresh" type="button">Refresh</button></div>
+      <div class="cu-chips" id="cu-range" role="group" aria-label="Period">
+        <button type="button" data-v="today">Today</button><button type="button" data-v="yesterday">Yesterday</button><button type="button" data-v="7">7 days</button><button type="button" data-v="30">30 days</button><button type="button" data-v="pick">Pick a day</button>
+      </div>
+      <div class="field" id="cu-datebox" hidden><label for="cu-date">Day</label><input type="date" id="cu-date"></div>
+      <div class="cu-tiles" id="cu-tiles"></div>
+      <div class="cu-chips" id="cu-kind" role="group" aria-label="Show"></div>
+      <div class="stack" id="cu-list" style="gap:10px"></div>
+    </div></details>
+    <details class="card fold" id="f-rep" hidden><summary><h2 id="h-rep">Repeat customers</h2></summary><div class="fold-body">
+      <div class="rep-bar"><p class="sub" id="sub-rep"></p><button class="btn ghost sm" id="rep-refresh" type="button">Refresh</button></div>
+      <div class="stack" id="rep" style="gap:10px"></div>
+      <p class="muted" id="note-rep"></p>
+    </div></details>
+    <details class="card fold" id="f-loy"><summary><h2>Loyal customers</h2></summary><div class="fold-body">
+      <div class="rep-bar"><p class="sub" id="loy-sub"></p><button class="btn ghost sm" id="loy-refresh" type="button">Refresh</button></div>
+      <div class="cu-chips" id="loy-tier" role="group" aria-label="Level"></div>
+      <div class="stack" id="loy-list" style="gap:10px"></div>
+    </div></details>
+    <details class="card fold" id="f-ret"><summary><h2>Highest returns</h2></summary><div class="fold-body">
+      <div class="rep-bar"><p class="sub" id="sub-ret"></p><button class="btn ghost sm" id="ret-refresh" type="button">Refresh</button></div>
+      <label class="muted" style="display:flex;gap:8px;align-items:center">Show customers with at least <select id="ret-min"><option value="2">2</option><option value="3">3</option><option value="5">5</option></select> returned orders (RTO is not counted)</label>
+      <div class="stack" id="ret" style="gap:10px"></div>
+      <p class="muted" id="note-ret"></p>
+    </div></details>
   </div>
 
   <div id="ska-view" class="stack" hidden>
@@ -3528,17 +3537,19 @@ i.im-l0 { display: inline-block; width: 14px; height: 14px; border-radius: 3px; 
   window.VaviSheet = { call: call, connected: connected, log: function () { try { return JSON.parse(lsGet(LS_LOG) || "[]"); } catch (e) { return []; } } };
 
   /* -------------------------------------------------------------- tabs/views */
-  var views = { labels: $("view-labels"), dash: $("view-dash"), set: $("sheet-settings"), skus: $("sku-view"), theme: $("theme-view"), profit: $("view-profit"), search: $("search-view"), home: $("view-home"), fraud: $("fraud-view"), sku: $("ska-view") };
+  var views = { labels: $("view-labels"), dash: $("view-dash"), cust: $("cust-view"), set: $("sheet-settings"), skus: $("sku-view"), theme: $("theme-view"), profit: $("view-profit"), search: $("search-view"), home: $("view-home"), fraud: $("fraud-view"), sku: $("ska-view") };
+  if ($("dash-cust-btn")) $("dash-cust-btn").addEventListener("click", function () { show("cust"); });
   var tabs = { labels: $("tab-labels"), dash: $("tab-dash"), profit: $("tab-profit"), set: $("tab-set"), search: $("tab-search") };
   tabs.set.hidden = false; tabs.profit.hidden = false; tabs.search.hidden = false;   // the old tab row stays hidden: the Home page replaces it
   var lastView = "labels", curView = "labels";
   function layout() { return lsGet("vavi_layout") === "default" ? "default" : "tiles"; }
-  var BACKPAGES = { labels: 1, dash: 1, profit: 1, fraud: 1, search: 1, sku: 1 };
+  var BACKPAGES = { labels: 1, dash: 1, profit: 1, fraud: 1, search: 1, sku: 1, cust: 1 };
   function chrome(name) {
     var tiles = layout() === "tiles";
     $("tabs").hidden = tiles;
     $("backbar").hidden = !(tiles && BACKPAGES[name]);
     $("lede").hidden = name !== "labels";
+    var dl = $("dash-cust-link"); if (dl) dl.hidden = tiles;   // the old layout has no Home, so the Dashboard links to the customer page
   }
   function show(name) {
     if (name === "home" && layout() !== "tiles") name = "labels";
@@ -3555,6 +3566,7 @@ i.im-l0 { display: inline-block; width: 14px; height: 14px; border-radius: 3px; 
     if (name === "dash") openDash();
     if (name === "profit") window.dispatchEvent(new CustomEvent("vavi:profit"));
     if (name === "sku") window.dispatchEvent(new CustomEvent("vavi:sku"));
+    if (name === "cust") window.dispatchEvent(new CustomEvent("vavi:cust"));
     if (name === "set") { $("set-url").value = lsGet(LS_URL); $("set-key").value = lsGet(LS_KEY); }
     window.scrollTo(0, 0);
   }
@@ -3861,6 +3873,7 @@ i.im-l0 { display: inline-block; width: 14px; height: 14px; border-radius: 3px; 
   function jget(k) { try { return JSON.parse(lsGet(k) || "null"); } catch (e) { return null; } }
   function isOpen(id) { var n = $(id); return !!(n && n.open); }
 
+  window.addEventListener("vavi:cust", function () { if (!connected()) return; if (isOpen("f-rep")) loadRep(); if (isOpen("f-ret")) loadRet(); });
   function loadInsights(from, to) {
     curRange = { from: from, to: to };
     if (!connected()) return;
@@ -3987,8 +4000,8 @@ i.im-l0 { display: inline-block; width: 14px; height: 14px; border-radius: 3px; 
 
   /* ---- every Dashboard card opens and closes with one tap; the choice is remembered ---- */
   var LS_FOLD = "vavi_dash_folds", folds = jget(LS_FOLD) || {};
-  var CLOSED_BY_DEFAULT = { "f-rep": 1, "f-ret": 1, "f-table": 1 };
-  Array.prototype.slice.call(document.querySelectorAll("#dash-body details.fold")).forEach(function (n) {
+  var CLOSED_BY_DEFAULT = { "f-rep": 1, "f-ret": 1, "f-loy": 1, "f-table": 1 };
+  Array.prototype.slice.call(document.querySelectorAll("#dash-body details.fold, #cust-view details.fold")).forEach(function (n) {
     var saved = folds[n.id];
     n.open = saved === undefined ? !CLOSED_BY_DEFAULT[n.id] : !!saved;
     n.addEventListener("toggle", function () {
@@ -3997,6 +4010,7 @@ i.im-l0 { display: inline-block; width: 14px; height: 14px; border-radius: 3px; 
     });
   });
 
+  if ($("f-rep")) $("f-rep").open = false;   // the Repeat customers card is not shown any more
   function setUpdated() {
     if (!state.updated) { $("updated").textContent = ""; return; }
     var d = new Date(state.updated), t = d.toLocaleTimeString("en-IN", { hour: "2-digit", minute: "2-digit" });
@@ -4114,6 +4128,7 @@ i.im-l0 { display: inline-block; width: 14px; height: 14px; border-radius: 3px; 
     profit: { name: "Settlements", sub: "Monthly payments", go: "profit", ic: G('<path d="M6 4h12M6 9h12M6 4c6 0 8 2 8 5s-3 5-8 5l8 6"/>') },
     fraud: { name: "Report fraud", sub: "Add and check customers", go: "fraud", ic: G('<path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/>') },
     search: { name: "Search", sub: "Order, AWB, customer", go: "search", ic: G('<circle cx="10.5" cy="10.5" r="6.5"/><path d="M15.5 15.5L21 21"/>') },
+    cust: { name: "Customers", sub: "Summary, repeat, returners", go: "cust", ic: G('<circle cx="9" cy="8" r="3.2"/><path d="M3 20c0-3.5 2.7-6 6-6s6 2.5 6 6"/><path d="M16 5.2a3 3 0 0 1 0 5.6M18 14.3c1.8.7 3 2.6 3 5.7"/>') },
     sku: { name: "SKU analysis", sub: "Categories, states, months", go: "sku", ic: G('<path d="M3 3v18h18"/><path d="M7 15l4-5 3 3 5-7"/>') },
     skus: { name: "Manage SKUs", sub: "Categories and order", go: "skus", ic: G('<path d="M21 16V8l-9-5-9 5v8l9 5 9-5z"/><path d="M3.3 7L12 12l8.7-5M12 22V12"/>') }
   };
@@ -4123,6 +4138,7 @@ i.im-l0 { display: inline-block; width: 14px; height: 14px; border-radius: 3px; 
     var out = { tiles: HOME_DEF.tiles.slice(), today: { couriers: true, value: true, week: true, bars: true } };
     if (c && Array.isArray(c.tiles)) { var t = c.tiles.filter(function (k, i) { return TILES[k] && c.tiles.indexOf(k) === i; }); if (t.length) out.tiles = t; }
     if (c && c.today) Object.keys(out.today).forEach(function (k) { if (c.today[k] === false) out.today[k] = false; });
+    if (!lsGet("vavi_cust_tile")) { lsSet("vavi_cust_tile", "1"); if (out.tiles.indexOf("cust") < 0) { var di = out.tiles.indexOf("dash"); out.tiles.splice(di < 0 ? out.tiles.length : di + 1, 0, "cust"); lsSet("vavi_home", JSON.stringify({ tiles: out.tiles, today: out.today })); } }   // the Customers tile is added once, next to the Dashboard
     if (!lsGet("vavi_sku_tile")) { lsSet("vavi_sku_tile", "1"); if (out.tiles.indexOf("sku") < 0) { out.tiles.push("sku"); lsSet("vavi_home", JSON.stringify({ tiles: out.tiles, today: out.today })); } }   // the SKU analysis tile is added once; the pencil can hide it
     return out;
   }
@@ -4214,13 +4230,11 @@ i.im-l0 { display: inline-block; width: 14px; height: 14px; border-radius: 3px; 
   $("fr-add").addEventListener("click", function () {
     var reason = $("fr-reason").value.trim();
     if (!found || !reason) { setMsg("fr-msg", "A reason is required.", true); return; }
-    var btn = $("fr-add"); btn.disabled = true; setMsg("fr-msg", "Adding …");
+    var btn = $("fr-add"); btn.disabled = true;
     var rec = { orderNo: found.orderNo, name: found.name, address: found.address, pincode: found.pincode, courier: found.courier, sku: found.sku, payment: found.payment, amount: found.amount, reason: reason };
-    SH.call("fraud_add", { record: rec }).then(function (r) {
-      cache = null;
-      resetDetails(); $("fr-id").value = "";
-      setMsg("fr-msg", r.duplicate ? "This order was already in the fraud list." : "Added to the fraud list. Future labels will be checked against it.");
-    }).catch(function (e) { setMsg("fr-msg", e.message, true); btn.disabled = false; });
+    window.VaviFraudQ.add(rec);   // on the phone now, to the sheet in the background
+    cache = null; resetDetails(); $("fr-id").value = "";
+    setMsg("fr-msg", "Added. Saved on this phone and sending to the sheet in the background.");
   });
 
   /* ------------------------------------------------------------ fraud review */
@@ -4397,13 +4411,12 @@ i.im-l0 { display: inline-block; width: 14px; height: 14px; border-radius: 3px; 
       ta.addEventListener("input", function () { add.disabled = !ta.value.trim(); });
       add.addEventListener("click", function () {
         var reason = ta.value.trim(); if (!reason) { m.className = "msg bad"; m.textContent = "A reason is required."; return; }
-        add.disabled = true; m.className = "msg"; m.textContent = "Adding …";
-        SH.call("fraud_add", { record: { orderNo: rec.orderNo, name: rec.name, address: rec.address, pincode: rec.pincode, courier: rec.courier, sku: rec.sku, payment: rec.payment, amount: rec.amount, reason: reason } }).then(function (r) {
-          cache = null; fraudBd = null; try { localStorage.removeItem("vavi_badge_fraud"); } catch (x) {}
-          m.textContent = r.duplicate ? "This order was already in the fraud list." : "Added to the fraud list. Future labels will be checked against it.";
-          ta.disabled = true;
-          if (row) { row.hidden = false; row.insertBefore(el("span", "bd bd-fraud", "FRAUD LIST · reported now"), row.firstChild); }
-        }).catch(function (e) { m.className = "msg bad"; m.textContent = e.message; add.disabled = !ta.value.trim(); });
+        add.disabled = true; m.className = "msg"; m.textContent = "";
+        window.VaviFraudQ.add({ orderNo: rec.orderNo, name: rec.name, address: rec.address, pincode: rec.pincode, courier: rec.courier, sku: rec.sku, payment: rec.payment, amount: rec.amount, reason: reason });   // on the phone now, to the sheet in the background
+        cache = null; fraudBd = null; try { localStorage.removeItem("vavi_badge_fraud"); } catch (x) {}
+        m.textContent = "Added. Saved on this phone and sending to the sheet in the background.";
+        ta.disabled = true;
+        if (row) { row.hidden = false; row.insertBefore(el("span", "bd bd-fraud", "FRAUD LIST · reported now"), row.firstChild); }
       });
       wrap.appendChild(form); ta.focus();
     });
@@ -5383,7 +5396,7 @@ i.im-l0 { display: inline-block; width: 14px; height: 14px; border-radius: 3px; 
 // App version and "new version available" notice (standalone page only). The page checks its own address for a newer build.
 (function () {
   if (window.claude && window.claude.use) return;
-  var VAVI_APP_VERSION="5 Dec 2026, 16:53"; window.VaviAppVersion = VAVI_APP_VERSION;
+  var VAVI_APP_VERSION="6 Dec 2026, 00:18"; window.VaviAppVersion = VAVI_APP_VERSION;
   function $(id) { return document.getElementById(id); }
   function el(tag, cls, text) { var n = document.createElement(tag); if (cls) n.className = cls; if (text !== undefined) n.textContent = text; return n; }
   var banner = $("upd-banner"), host = $("ver-card"), lastCheck = 0, newVer = "", showVn = function () {};
@@ -6219,11 +6232,11 @@ if (typeof module !== 'undefined' && module.exports) module.exports = api; else 
     });
   }
 
-  function save(r, costs) {
+  function save(r, costs, again) {
     var n = $("pf-save-msg");
     if (!SH.connected()) { n.textContent = "Not saved to your sheet: connect it in Settings. The result stays on screen and your prices are kept on this phone."; n.className = "msg"; return; }
     var prevM = history.months.filter(function (x) { return x.month === r.month; })[0];
-    if (prevM) {
+    if (prevM && !again) {
       var ok = true;
       try { ok = window.confirm(monthName(r.month) + " is already saved (" + int.format(prevM.lines || 0) + " lines). Saving now replaces it with this file (" + int.format(r.lines) + " lines).\n\nOK = replace it\nCancel = keep the saved one"); } catch (e) { ok = true; }
       if (!ok) { n.textContent = "Not saved. The earlier " + monthName(r.month) + " in your sheet is kept."; n.className = "msg"; return; }
@@ -6237,7 +6250,14 @@ if (typeof module !== 'undefined' && module.exports) module.exports = api; else 
       history.months = history.months.filter(function (m) { return m.month !== r.month; }).concat([{ month: r.month, lines: r.lines, settlement: r.settlement, lineProfit: r.lineProfit, ads: r.ads, profit: r.profit, profitPct: r.profitPct, packing: r.packing }]).sort(function (a, b) { return a.month < b.month ? -1 : 1; });
     history.breakdown = history.breakdown || {}; history.breakdown[r.month] = breakdownRows(r).map(function (x) { return { step: x[1], rule: x[2], lines: x[3], counted: x[4], packing: x[5], cost: x[6], profit: x[7] }; });
       renderHistory();
-    }).catch(function (e) { n.textContent = e.message + " The result is on screen. Tap Calculate again to retry saving."; n.className = "msg bad"; });
+    }).catch(function (e) {
+      var msg = (e && e.message) || "";
+      if (/must|invalid|not accept|required/i.test(msg) || (r._tries || 0) >= 8) { n.textContent = msg + " The result is on screen. Tap Calculate again to retry saving."; n.className = "msg bad"; return; }
+      r._tries = (r._tries || 0) + 1;   // the sheet did not answer: try again by itself while the result stays on screen
+      var wait = Math.min(120000, 10000 * r._tries);
+      n.textContent = "The sheet did not answer. The result is on screen and the prices are kept on this phone. Trying again in " + Math.round(wait / 1000) + " s …"; n.className = "msg";
+      setTimeout(function () { if (last === r) save(r, costs, true); }, wait);
+    });
   }
 
   /* ------------------------------------------------------- copy for WhatsApp */
@@ -6300,12 +6320,44 @@ if (typeof module !== 'undefined' && module.exports) module.exports = api; else 
   var MAN = { paid: "Paid", returned: "Returned", rto: "RTO", cancelled: "Cancelled" };
   function mk(t, c, x) { var e = document.createElement(t); if (c) e.className = c; if (x != null) e.textContent = x; return e; }
   function differs(man, st) { return (man === "paid" && ["returned", "rto", "cancelled", "lost"].indexOf(st) >= 0) || (man !== "paid" && st === "paid"); }
+  // ---- saved on the phone first, then sent to the sheet in the background (retries by itself until it goes through) ----
+  var LQ = "vavi_man_local", fbusy = false, ftimer = 0, fn = 0;
+  function lget() { try { return JSON.parse(localStorage.getItem(LQ) || "{}") || {}; } catch (e) { return {}; } }
+  function lset(m) { try { localStorage.setItem(LQ, JSON.stringify(m)); } catch (e) {} }
+  function apply(o) {   // lay the phone copy over an order that came from the sheet
+    if (!o || !o.orderNo || o.sm || o.archived) return o;
+    var all = lget(), m = all[o.orderNo];
+    if (!m) return o;
+    if (!m.pending && ((m.s && o.man === m.s) || (!m.s && !o.man)) || Date.now() - (m.at || 0) > 3 * 864e5) { delete all[o.orderNo]; lset(all); return o; }   // the sheet has caught up
+    if (m.s) { o.man = m.s; o.st = m.s; o.mm = 0; } else if (o.man) { delete o.man; delete o.mm; o.st = "pending"; }
+    o.vsp = m.pending ? 1 : 0;
+    return o;
+  }
+  function pendingNos() { var a = lget(); return Object.keys(a).filter(function (k) { return a[k].pending; }); }
+  function flush() {
+    var SH = window.VaviSheet; if (fbusy || !SH || !SH.connected()) return;
+    var nos = pendingNos(); if (!nos.length) { fn = 0; return; }
+    fbusy = true; clearTimeout(ftimer);
+    var no = nos[0], m = lget()[no];
+    SH.call("manual_status", { orderNo: no, status: m.s }).then(function () {
+      var all = lget(); if (all[no] && all[no].at === m.at) { all[no].pending = false; lset(all); }
+      [].forEach.call(document.querySelectorAll('.vsp[data-no="' + no + '"]'), function (x) { x.remove(); });
+      wipeCaches(); fn = 0; fbusy = false; flush();
+    }).catch(function () {
+      fbusy = false; fn++; ftimer = setTimeout(flush, Math.min(10000 * fn, 300000));
+    });
+  }
+  window.addEventListener("online", flush);
+  document.addEventListener("visibilitychange", function () { if (!document.hidden) flush(); });
+  setTimeout(flush, 3000);
   function badge(o) {
+    apply(o);
     var w = mk("span", "vsb");
     var only = o.man && !o.sm;
     var b = mk("span", "st-badge st-" + (o.st || "pending"), only ? MAN[o.man] + " (you)" : (STL[o.st] || o.st || ""));
     w.appendChild(b);
     if (o.man && o.mm) w.appendChild(mk("span", "st-badge st-diff", "\u26A0 you set " + MAN[o.man]));
+    if (o.vsp) { var sp = mk("span", "vsp", " \u27F3"); sp.title = "Saved on this phone, sending to the sheet"; sp.setAttribute("data-no", o.orderNo); w.appendChild(sp); }
     return w;
   }
   function wipeCaches() {
@@ -6318,16 +6370,13 @@ if (typeof module !== 'undefined' && module.exports) module.exports = api; else 
     var row = null;
     function close() { if (row) { row.remove(); row = null; } }
     function save(s) {
-      var SH = window.VaviSheet; if (!SH) return;
-      row.textContent = "Saving \u2026";
-      SH.call("manual_status", { orderNo: o.orderNo, status: s }).then(function () {
-        if (!s) { delete o.man; delete o.mm; if (!o.sm) o.st = "pending"; }
-        else { o.man = s; o.st = s; o.mm = 0; }
-        wipeCaches();
-        if (s === "cancelled") { close(); if (ln.parentNode) ln.remove(); if (after) after(o); return; }   // a cancelled order leaves the customer history
-        var old = getBw(), nw = badge(o); if (old && old.parentNode) old.parentNode.replaceChild(nw, old);
-        close(); if (after) after(o);
-      }).catch(function (e) { row.textContent = ""; row.appendChild(mk("small", "bad", (e && e.message) || "Could not save")); });
+      var all = lget(); all[o.orderNo] = { s: s, pending: true, at: Date.now() }; lset(all);   // 1) instantly on the phone
+      if (!s) { delete o.man; delete o.mm; if (!o.sm) o.st = "pending"; o.vsp = 1; }
+      else { o.man = s; o.st = s; o.mm = 0; o.vsp = 1; }
+      if (s === "cancelled") { close(); if (ln.parentNode) ln.remove(); if (after) after(o); flush(); return; }   // a cancelled order leaves the customer history
+      var old = getBw(), nw = badge(o); if (old && old.parentNode) old.parentNode.replaceChild(nw, old);
+      close(); if (after) after(o);
+      flush();   // 2) then to the sheet in the background
     }
     btn.addEventListener("click", function () {
       if (row) { close(); return; }
@@ -6342,12 +6391,94 @@ if (typeof module !== 'undefined' && module.exports) module.exports = api; else 
   }
   // one call for a history line: puts the badge first and the pencil last
   function line(o, ln) {
+    apply(o);
+    if (o.man === "cancelled" && !o.sm) { if (ln.parentNode) ln.remove(); return null; }
     var bw = badge(o); ln.insertBefore(bw, ln.firstChild);
     var b = edit(o, ln, function () { return bw; });
     if (b) { ln.appendChild(document.createTextNode(" ")); ln.appendChild(b); }
     return bw;
   }
-  window.VaviStatus = { badge: badge, edit: edit, line: line, labels: STL };
+  // ---- fraud reports: saved on the phone at once, sent to the sheet in the background (retries by itself) ----
+  (function () {
+    var K = "vavi_fraud_q", busy = false, timer = 0, n = 0;
+    function get() { try { return JSON.parse(localStorage.getItem(K) || "[]") || []; } catch (e) { return []; } }
+    function put(a) { try { localStorage.setItem(K, JSON.stringify(a)); } catch (e) {} }
+    function flush() {
+      var SH = window.VaviSheet; if (busy || !SH || !SH.connected()) return;
+      var q = get(); if (!q.length) { n = 0; return; }
+      busy = true; clearTimeout(timer);
+      SH.call("fraud_add", { record: q[0] }, { tries: 2 }).then(function () {
+        var a = get(); a.shift(); put(a); n = 0; busy = false;
+        try { localStorage.removeItem("vavi_badge_fraud"); } catch (e) {}
+        flush();
+      }).catch(function (e) {
+        busy = false;
+        if (/required|reason|invalid/i.test((e && e.message) || "")) { var a = get(); a.shift(); put(a); flush(); return; }   // the sheet refused this one: do not loop on it
+        n++; timer = setTimeout(flush, Math.min(10000 * n, 300000));
+      });
+    }
+    window.VaviFraudQ = { add: function (rec) { var a = get(); a.push(rec); put(a); flush(); }, flush: flush, count: function () { return get().length; } };
+    window.addEventListener("online", flush);
+    document.addEventListener("visibilitychange", function () { if (!document.hidden) flush(); });
+    setTimeout(flush, 4000);
+  })();
+  window.VaviStatus = { badge: badge, edit: edit, line: line, labels: STL, flush: flush, pending: pendingNos };
+})();
+</script>
+<script>
+/* Loyal customers: everyone with enough orders for Bronze, Silver or Gold (the levels set in Settings). Saved copy first, refreshed behind. */
+(function () {
+  var SH = window.VaviSheet, card = document.getElementById("f-loy"); if (!SH || !card) return;
+  var host = document.getElementById("loy-list"), sub = document.getElementById("loy-sub"), btn = document.getElementById("loy-refresh"), tierBox = document.getElementById("loy-tier");
+  var KEY = "vavi_loyal_page", data = null, at = 0, busy = false, tier = ls("vavi_loy_tier") || "all", shown = 40;
+  function ls(k) { try { return localStorage.getItem(k) || ""; } catch (e) { return ""; } }
+  function lsSet(k, v) { try { localStorage.setItem(k, v); } catch (e) {} }
+  function el(t, c, x) { var n = document.createElement(t); if (c) n.className = c; if (x != null) n.textContent = x; return n; }
+  function lv(k, d) { var n = parseInt(ls("vavi_tier_" + k), 10); return n >= 2 && n <= 1000 ? n : d; }
+  function levels() { return { gold: lv("gold", 10), silver: lv("silver", 5), bronze: lv("bronze", 3) }; }
+  function tierOf(n) { var L = levels(); return n >= L.gold ? "gold" : n >= L.silver ? "silver" : n >= L.bronze ? "bronze" : ""; }
+  function rs(n) { return "Rs " + Math.round(n).toLocaleString("en-IN"); }
+  function dmy(d) { return String(d || "").split("-").reverse().join("-"); }
+  function clock(t) { return new Date(t).toLocaleTimeString("en-IN", { hour: "numeric", minute: "2-digit" }); }
+  function render() {
+    host.textContent = ""; tierBox.textContent = "";
+    if (!data) return;
+    var rows = (data.customers || []).map(function (c) { c.tier = tierOf(c.orders); return c; }).filter(function (c) { return c.tier; });
+    var cnt = { all: rows.length, gold: 0, silver: 0, bronze: 0 }; rows.forEach(function (c) { cnt[c.tier]++; });
+    [["all", "All"], ["gold", "Gold"], ["silver", "Silver"], ["bronze", "Bronze"]].forEach(function (p) {
+      var b = el("button", "", p[1] + " " + cnt[p[0]]); b.type = "button"; b.setAttribute("aria-pressed", tier === p[0] ? "true" : "false");
+      b.addEventListener("click", function () { tier = p[0]; lsSet("vavi_loy_tier", tier); shown = 40; render(); }); tierBox.appendChild(b);
+    });
+    sub.textContent = (rows.length ? rows.length + " customers" : "None yet") + " · updated " + clock(at);
+    var list = rows.filter(function (c) { return tier === "all" || c.tier === tier; });
+    if (!list.length) host.appendChild(el("p", "muted", "No customers at this level yet."));
+    list.slice(0, shown).forEach(function (c) {
+      var it = el("div", "lc"), top = el("div", "top"); top.style.cssText = "display:flex;justify-content:space-between;gap:8px;font-weight:600";
+      top.appendChild(el("span", "", c.name)); top.appendChild(el("span", "", c.orders + " orders · " + c.tier.charAt(0).toUpperCase() + c.tier.slice(1)));
+      it.appendChild(top);
+      if (window.VaviBadges) it.appendChild(window.VaviBadges.attach({ orderNo: (c.orderNos || [])[0], name: c.name, address: "", pincode: c.pincode }));
+      it.appendChild(el("small", "", "Total " + rs(c.value) + " · first " + dmy(c.first) + " · last " + dmy(c.last) + " · pincode " + c.pincode));
+      if (window.VaviHistoryButton) it.appendChild(window.VaviHistoryButton(it, { orderNo: (c.orderNos || [])[0], name: c.name, pincode: c.pincode }));
+      host.appendChild(it);
+    });
+    if (list.length > shown) { var m = el("button", "btn sm ghost", "Show more (" + (list.length - shown) + ")"); m.type = "button"; m.addEventListener("click", function () { shown += 40; render(); }); host.appendChild(m); }
+  }
+  function load(force) {
+    if (!SH.connected()) { sub.textContent = "Connect your Google Sheet in Settings first."; return; }
+    var min = levels().bronze, stale = Number(ls("vavi_cu_stale")) || 0;
+    if (!force) { try { var sv = JSON.parse(ls(KEY) || "null"); if (sv && sv.data) { data = sv.data; at = sv.at; render(); if (sv.min === min && sv.at > stale && Date.now() - sv.at < 600000) return; } } catch (e) {} }
+    if (busy) { if (!data) host.textContent = "Loading …"; return; }
+    busy = true; btn.disabled = true; btn.textContent = "Updating …";
+    if (!data) host.textContent = "Loading …";
+    SH.call("loyal", { min: min }, { tries: 2 }).then(function (r) {
+      data = r; at = Date.now(); lsSet(KEY, JSON.stringify({ data: r, at: at, min: min })); render();
+    }).catch(function (e) { if (!data) { host.textContent = ""; sub.textContent = e.message || "Could not load."; } })
+      .then(function () { busy = false; btn.disabled = false; btn.textContent = "Refresh"; });
+  }
+  btn.addEventListener("click", function () { load(true); });
+  card.addEventListener("toggle", function () { if (card.open) load(false); });
+  window.addEventListener("vavi:cust", function () { if (card.open) load(false); });
+  window.addEventListener("vavi:prefs", function () { if (card.open) load(false); });
 })();
 </script>
 <script>
@@ -6458,7 +6589,7 @@ if (typeof module !== 'undefined' && module.exports) module.exports = api; else 
 (function () {
   var host = document.getElementById("health-card"), SH = window.VaviSheet;
   if (!host || !SH) return;
-  var EXPECT = "5 Dec 2026, 16:53", KEY = "vavi_health";
+  var EXPECT = "6 Dec 2026, 00:18", KEY = "vavi_health";
   function el(t, c, x) { var e = document.createElement(t); if (c) e.className = c; if (x != null) e.textContent = x; return e; }
   var MN = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
   function monthName(m) { var x = /^(\d{4})-(\d{2})/.exec(String(m || "")); return x ? MN[+x[2] - 1] + " " + x[1] : String(m || ""); }
@@ -6891,6 +7022,7 @@ if (typeof module !== 'undefined' && module.exports) module.exports = api; else 
   kindBox.addEventListener("click", function (e) { var b = e.target.closest("button"); if (!b) return; kind = b.getAttribute("data-v"); lsSet("vavi_cu_kind", kind); shown = 40; render(); });
   dateIn.addEventListener("change", function () { data = null; load(false); });
   card.addEventListener("toggle", function () { if (card.open) load(false); });
+  window.addEventListener("vavi:cust", function () { if (card.open) load(false); });
   pressed(rangeBox, range); dateBox.hidden = range !== "pick";
   if (card.open) setTimeout(function () { load(false); }, 500);
 })();

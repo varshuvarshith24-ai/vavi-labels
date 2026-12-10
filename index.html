@@ -2226,6 +2226,9 @@ i.im-l0 { display: inline-block; width: 14px; height: 14px; border-radius: 3px; 
 .vse { border: 0; background: none; color: var(--muted); font-size: 0.95rem; padding: 0 6px; cursor: pointer; min-height: 0; }
 .vsrow { display: flex; flex-wrap: wrap; gap: 6px; padding: 6px 0; }
 .vsc.on { border-color: var(--s3); background: color-mix(in srgb, var(--s3) 18%, var(--surface)); }
+
+.vdim { opacity: 0.45; transition: opacity 0.15s; pointer-events: none; }
+.cu-tile b { display: block; white-space: nowrap; overflow: hidden; }
 </style>
 </head>
 <body>
@@ -2327,8 +2330,9 @@ i.im-l0 { display: inline-block; width: 14px; height: 14px; border-radius: 3px; 
   <div id="view-dash" class="stack" hidden>
     <div class="filters" id="ranges" role="group" aria-label="Date range">
       <button class="chip" type="button" data-n="today">Today</button>
-      <button class="chip" type="button" data-n="7">Last 7 days</button>
-      <button class="chip" type="button" data-n="30">Last 30 days</button>
+      <button class="chip" type="button" data-n="yesterday">Yesterday</button>
+      <button class="chip" type="button" data-n="7">7 days</button>
+      <button class="chip" type="button" data-n="30">30 days</button>
       <button class="chip" type="button" data-n="all">Till date</button>
       <button class="chip" type="button" data-n="custom">Custom</button>
       <button class="btn ghost" id="refresh" type="button">Refresh</button>
@@ -2472,9 +2476,9 @@ i.im-l0 { display: inline-block; width: 14px; height: 14px; border-radius: 3px; 
     <details class="card fold" id="f-today" open><summary><h2>Customer summary</h2></summary><div class="fold-body">
       <div class="rep-bar"><p class="sub" id="cu-sub"></p><button class="btn ghost sm" id="cu-refresh" type="button">Refresh</button></div>
       <div class="cu-chips" id="cu-range" role="group" aria-label="Period">
-        <button type="button" data-v="today">Today</button><button type="button" data-v="yesterday">Yesterday</button><button type="button" data-v="7">7 days</button><button type="button" data-v="30">30 days</button><button type="button" data-v="pick">Pick a day</button>
+        <button type="button" data-v="today">Today</button><button type="button" data-v="yesterday">Yesterday</button><button type="button" data-v="7">7 days</button><button type="button" data-v="30">30 days</button><button type="button" data-v="custom">Custom</button>
       </div>
-      <div class="field" id="cu-datebox" hidden><label for="cu-date">Day</label><input type="date" id="cu-date"></div>
+      <div class="field" id="cu-datebox" hidden style="display:flex;gap:10px;flex-wrap:wrap"><label>From <input type="date" id="cu-date"></label><label>To <input type="date" id="cu-date2"></label></div>
       <div class="cu-tiles" id="cu-tiles"></div>
       <div class="cu-chips" id="cu-kind" role="group" aria-label="Show"></div>
       <div class="stack" id="cu-list" style="gap:10px"></div>
@@ -2501,7 +2505,8 @@ i.im-l0 { display: inline-block; width: 14px; height: 14px; border-radius: 3px; 
     <section class="card">
       <h2>SKU analysis</h2>
       <div class="rep-bar"><p class="sub" id="ska-sub"></p><button class="btn ghost sm" id="ska-refresh" type="button">Refresh</button></div>
-      <div class="cu-chips" id="ska-period" role="group" aria-label="Period"><button type="button" data-v="all">All time</button><button type="button" data-v="month">This month</button><button type="button" data-v="30">Last 30 days</button></div>
+      <div class="cu-chips" id="ska-period" role="group" aria-label="Period"><button type="button" data-v="today">Today</button><button type="button" data-v="yesterday">Yesterday</button><button type="button" data-v="7">7 days</button><button type="button" data-v="30">30 days</button><button type="button" data-v="all">Till date</button><button type="button" data-v="custom">Custom</button></div>
+      <div class="field" id="ska-datebox" hidden style="display:flex;gap:10px;flex-wrap:wrap"><label>From <input type="date" id="ska-from"></label><label>To <input type="date" id="ska-to"></label></div>
     </section>
     <div class="stack" id="ska-body"></div>
   </div>
@@ -3677,7 +3682,7 @@ i.im-l0 { display: inline-block; width: 14px; height: 14px; border-radius: 3px; 
   /* --------------------------------------------------------------- dashboard */
   var rg0 = lsGet(LS_RANGE) || "7"; if (rg0 === "yesterday") rg0 = "today";
   var state = { days: [], range: rg0, from: lsGet(LS_RANGE + "_from") || "", to: lsGet(LS_RANGE + "_to") || "", updated: null, fromCache: false };
-  if (["today", "7", "30", "all", "custom"].indexOf(state.range) < 0) state.range = "7";
+  if (["today", "yesterday", "7", "30", "all", "custom"].indexOf(state.range) < 0) state.range = "7";
   var tip = $("tip");
 
   function showTip(host, lines) {
@@ -3754,6 +3759,9 @@ i.im-l0 { display: inline-block; width: 14px; height: 14px; border-radius: 3px; 
     if (state.range === "today") {
       var yd = new Date(), pz = function (x) { return (x < 10 ? "0" : "") + x; };
       end = yd.getFullYear() + "-" + pz(yd.getMonth() + 1) + "-" + pz(yd.getDate()); n = 1; label = "orders today";
+    } else if (state.range === "yesterday") {
+      var yy = new Date(), pq = function (x) { return (x < 10 ? "0" : "") + x; }; yy.setDate(yy.getDate() - 1);
+      end = yy.getFullYear() + "-" + pq(yy.getMonth() + 1) + "-" + pq(yy.getDate()); n = 1; label = "orders yesterday";
     } else if (state.range === "all") { n = span(firstAll, end); label = "orders till date"; }
     else if (state.range === "custom") {
       var cf = state.from || V.addDays(end, -6), ct = state.to || end;
@@ -3762,7 +3770,7 @@ i.im-l0 { display: inline-block; width: 14px; height: 14px; border-radius: 3px; 
     } else { n = +state.range; label = "orders in the last " + n + " days"; }
     var entries = V.lastDays(days, end, n), s = V.summarize(entries);
     var first = entries[0].d;
-    var rangeText = state.range === "today" ? "Today, " + V.shortDate(end) : state.range === "all" || state.range === "custom" ? V.shortDate(first) + " " + first.slice(0, 4) + " to " + V.shortDate(end) + " " + end.slice(0, 4) : "Last " + n + " days";
+    var rangeText = state.range === "today" || state.range === "yesterday" ? (state.range === "today" ? "Today, " : "Yesterday, ") + V.shortDate(end) : state.range === "all" || state.range === "custom" ? V.shortDate(first) + " " + first.slice(0, 4) + " to " + V.shortDate(end) + " " + end.slice(0, 4) : "Last " + n + " days";
 
     $("hero-n").textContent = s.total.toLocaleString("en-IN");
     $("hero-l").textContent = label + (n === 1 ? " (" + V.shortDate(end) + ")" : " (" + V.shortDate(first) + " to " + V.shortDate(end) + ")") + (s.total ? "" : " - none recorded in the sheet yet");
@@ -5396,7 +5404,7 @@ i.im-l0 { display: inline-block; width: 14px; height: 14px; border-radius: 3px; 
 // App version and "new version available" notice (standalone page only). The page checks its own address for a newer build.
 (function () {
   if (window.claude && window.claude.use) return;
-  var VAVI_APP_VERSION="6 Dec 2026, 00:18"; window.VaviAppVersion = VAVI_APP_VERSION;
+  var VAVI_APP_VERSION="10 Dec 2026, 08:26"; window.VaviAppVersion = VAVI_APP_VERSION;
   function $(id) { return document.getElementById(id); }
   function el(tag, cls, text) { var n = document.createElement(tag); if (cls) n.className = cls; if (text !== undefined) n.textContent = text; return n; }
   var banner = $("upd-banner"), host = $("ver-card"), lastCheck = 0, newVer = "", showVn = function () {};
@@ -6490,7 +6498,7 @@ if (typeof module !== 'undefined' && module.exports) module.exports = api; else 
     while (e.scrollWidth > e.clientWidth + 0.5 && size > 11) { size -= 0.5; e.style.fontSize = size + "px"; }
   }
   var timer = 0;
-  function all() { if (timer) return; timer = setTimeout(function () { timer = 0; var l = document.querySelectorAll(".stat .n, .hero-n"); for (var i = 0; i < l.length; i++) fit(l[i]); }, 30); }
+  function all() { if (timer) return; timer = setTimeout(function () { timer = 0; var l = document.querySelectorAll(".stat .n, .hero-n, .cu-tile b"); for (var i = 0; i < l.length; i++) fit(l[i]); }, 30); }
   try { new MutationObserver(all).observe(document.body, { childList: true, subtree: true, characterData: true, attributes: true, attributeFilter: ["hidden", "class", "data-skin"] }); } catch (e) {}
   window.addEventListener("resize", all); window.addEventListener("orientationchange", all);
   if (document.fonts && document.fonts.ready) document.fonts.ready.then(all);
@@ -6589,7 +6597,7 @@ if (typeof module !== 'undefined' && module.exports) module.exports = api; else 
 (function () {
   var host = document.getElementById("health-card"), SH = window.VaviSheet;
   if (!host || !SH) return;
-  var EXPECT = "6 Dec 2026, 00:18", KEY = "vavi_health";
+  var EXPECT = "10 Dec 2026, 08:26", KEY = "vavi_health";
   function el(t, c, x) { var e = document.createElement(t); if (c) e.className = c; if (x != null) e.textContent = x; return e; }
   var MN = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
   function monthName(m) { var x = /^(\d{4})-(\d{2})/.exec(String(m || "")); return x ? MN[+x[2] - 1] + " " + x[1] : String(m || ""); }
@@ -6725,15 +6733,22 @@ if (typeof module !== 'undefined' && module.exports) module.exports = api; else 
   /* ---------------------------------------------------------------- SKU analysis page */
   var view = document.getElementById("ska-view"), body = document.getElementById("ska-body"), sub = document.getElementById("ska-sub"), periodBox = document.getElementById("ska-period"), refresh = document.getElementById("ska-refresh");
   if (!view || !body) return;
-  var SH = window.VaviSheet, period = ls("vavi_ska_period") || "all", data = null, at = 0, busy = false, chosen = "__all", picked = "", openCats = {};
-  if (["all", "month", "30"].indexOf(period) < 0) period = "all";
+  var SH = window.VaviSheet, period = ls("vavi_ska_period") || "all", data = null, at = 0, busy = false, again = false, chosen = "__all", picked = "", openCats = {};
+  if (period === "month") period = "30";
+  if (["today", "yesterday", "7", "30", "all", "custom"].indexOf(period) < 0) period = "all";
+  var fromIn = document.getElementById("ska-from"), toIn = document.getElementById("ska-to"), dateBox = document.getElementById("ska-datebox");
+  (function () { var t = key(new Date()); fromIn.max = t; toIn.max = t; fromIn.value = ls("vavi_ska_from") || t; toIn.value = ls("vavi_ska_to") || t; })();
+  function ago(n) { var d = new Date(); d.setDate(d.getDate() - n); return key(d); }
   function range() {
-    var d = new Date();
-    if (period === "month") return { from: key(new Date(d.getFullYear(), d.getMonth(), 1)), to: key(d) };
-    if (period === "30") { var f = new Date(); f.setDate(f.getDate() - 29); return { from: key(f), to: key(d) }; }
+    if (period === "today") return { from: ago(0), to: ago(0) };
+    if (period === "yesterday") return { from: ago(1), to: ago(1) };
+    if (period === "7") return { from: ago(6), to: ago(0) };
+    if (period === "30") return { from: ago(29), to: ago(0) };
+    if (period === "custom") { var f = fromIn.value || ago(0), t = toIn.value || f; return f > t ? { from: t, to: f } : { from: f, to: t }; }
     return { from: "", to: "" };
   }
-  function ck() { return "vavi_ska_" + period + "_" + (period === "all" ? "" : key(new Date())); }
+  function ck() { var r = range(); return "vavi_ska_" + period + "_" + r.from + "_" + r.to; }
+  function showPeriod() { Array.prototype.forEach.call(periodBox.querySelectorAll("button"), function (b) { b.setAttribute("aria-pressed", b.getAttribute("data-v") === period ? "true" : "false"); }); dateBox.hidden = period !== "custom"; }
   function stateCounts(cat) {
     var out = {};
     (data.cats || []).forEach(function (c) { if (cat !== "__all" && c.name !== cat) return; Object.keys(c.states).forEach(function (s) { out[s] = (out[s] || 0) + c.states[s][0]; }); });
@@ -6763,7 +6778,7 @@ if (typeof module !== 'undefined' && module.exports) module.exports = api; else 
     if (picked) {
       var n = counts[picked] || 0, tot = 0; Object.keys(counts).forEach(function (k) { tot += counts[k]; });
       panel.appendChild(el("b", "", picked));
-      panel.appendChild(el("div", "", n ? n + (n === 1 ? " order" : " orders") + " · " + rs(stateValue(chosen, picked)) + " · " + pct(n, tot) + (chosen === "__all" ? "% of all orders" : "% of this category") : "No orders in this period."));
+      panel.appendChild(el("div", "", n ? n + (n === 1 ? " order" : " orders") + " · " + pct(n, tot) + (chosen === "__all" ? "% of all orders" : "% of this category") : "No orders in this period."));
       if (chosen === "__all") {
         var per = (data.cats || []).filter(function (c) { return c.states[picked]; }).sort(function (a, b) { return b.states[picked][0] - a.states[picked][0]; });
         per.slice(0, 5).forEach(function (c) { panel.appendChild(el("div", "ska-line", c.name + " — " + c.states[picked][0])); });
@@ -6779,11 +6794,10 @@ if (typeof module !== 'undefined' && module.exports) module.exports = api; else 
     d.addEventListener("toggle", function () { openCats[c.name] = d.open; });
     var sm = el("summary", ""), h = el("h2", "", c.name); sm.appendChild(h); sm.appendChild(el("span", "ska-sum", c.orders + " orders")); d.appendChild(sm);
     var b = el("div", "fold-body");
-    b.appendChild(el("p", "sub", c.orders + " orders · " + rs(c.value) + " · " + pct(c.orders, data.total.orders) + "% of all orders"));
+    b.appendChild(el("p", "sub", c.orders + " orders · " + pct(c.orders, data.total.orders) + "% of all orders"));
     var tiles = el("div", "cu-tiles");
     tiles.appendChild(tile(c.orders, "orders"));
     tiles.appendChild(tile(c.units, "units"));
-    tiles.appendChild(tile(rs(c.orders ? c.value / c.orders : 0), "avg order value"));
     b.appendChild(tiles);
     // COD vs prepaid
     var pay = c.cod + c.prepaid;
@@ -6821,11 +6835,11 @@ if (typeof module !== 'undefined' && module.exports) module.exports = api; else 
   }
 
   function render() {
-    body.textContent = "";
+    body.classList.remove("vdim"); body.textContent = "";
     Array.prototype.forEach.call(periodBox.querySelectorAll("button"), function (b) { b.setAttribute("aria-pressed", b.getAttribute("data-v") === period ? "true" : "false"); });
     if (!data) return;
     var t = el("div", "cu-tiles");
-    t.appendChild(tile(data.total.orders, "orders")); t.appendChild(tile(rs(data.total.value), "order value")); t.appendChild(tile((data.cats || []).length, "categories"));
+    t.appendChild(tile(data.total.orders, "orders")); t.appendChild(tile((data.cats || []).length, "categories"));
     body.appendChild(t);
     if (!(data.cats || []).length) { body.appendChild(el("p", "muted", "No orders in this period.")); }
     else { body.appendChild(coverageCard()); (data.cats || []).forEach(function (c) { body.appendChild(catCard(c)); }); }
@@ -6834,17 +6848,20 @@ if (typeof module !== 'undefined' && module.exports) module.exports = api; else 
 
   function load(force) {
     if (!SH || !SH.connected()) { sub.textContent = "Connect your Google Sheet in Settings first."; return; }
-    var k = ck(), r = range();
-    try { var sv = JSON.parse(ls(k) || "null"); if (sv && sv.data && sv.data.cats) { data = sv.data; at = sv.at; render(); if (!force && Date.now() - at < 600000) return; } } catch (e) {}
-    if (busy) return; busy = true; refresh.disabled = true;
+    var k = ck(), r = range(), sv0 = null;
+    try { var sv = JSON.parse(ls(k) || "null"); if (sv && sv.data && sv.data.cats) { sv0 = sv; data = sv.data; at = sv.at; render(); if (!force && Date.now() - at < 600000) return; } } catch (e) {}
+    if (busy) { again = true; return; } busy = true; refresh.disabled = true;
     if (!data) body.textContent = "Loading …";
+    else if (!(sv0 && sv0.data)) { body.classList.add("vdim"); sub.textContent = "Updating …"; }   // the numbers stay on screen, dimmed, until the new period arrives
     SH.call("sku_analysis", { from: r.from, to: r.to }, { tries: 2 }).then(function (res) {
       if (!res || !res.cats) throw new Error("The sheet script needs the new version (paste it and deploy a new version).");
       data = res; at = Date.now(); lsSet(k, JSON.stringify({ data: data, at: at })); render();
     }).catch(function (e) { if (!data) body.textContent = ""; sub.textContent = e.message + " Tap Refresh to try again."; })
-      .then(function () { busy = false; refresh.disabled = false; });
+      .then(function () { busy = false; refresh.disabled = false; body.classList.remove("vdim"); if (again) { again = false; load(false); } });
   }
-  periodBox.addEventListener("click", function (e) { var b = e.target.closest("button"); if (!b) return; period = b.getAttribute("data-v"); lsSet("vavi_ska_period", period); data = null; picked = ""; render(); load(false); });
+  periodBox.addEventListener("click", function (e) { var b = e.target.closest("button"); if (!b) return; period = b.getAttribute("data-v"); lsSet("vavi_ska_period", period); picked = ""; showPeriod(); load(false); });
+  [fromIn, toIn].forEach(function (x) { x.addEventListener("change", function () { lsSet("vavi_ska_from", fromIn.value); lsSet("vavi_ska_to", toIn.value); picked = ""; load(false); }); });
+  showPeriod();
   refresh.addEventListener("click", function () { load(true); });
   window.addEventListener("vavi:sku", function () { load(false); });
   window.VaviSKA = { open: function (state) { picked = state || ""; chosen = "__all"; if (window.VaviShow) window.VaviShow("sku"); } };
@@ -6863,13 +6880,14 @@ if (typeof module !== 'undefined' && module.exports) module.exports = api; else 
   function ago(n) { var d = new Date(); d.setDate(d.getDate() - n); return key(d); }
   function num(k, lo, hi, def) { var n = parseInt(ls(k), 10); return n >= lo && n <= hi ? n : def; }
   function pct(a, b) { return b ? Math.round(a / b * 100) : 0; }
-  var rangeBox = document.getElementById("cu-range"), kindBox = document.getElementById("cu-kind"), dateIn = document.getElementById("cu-date"), dateBox = document.getElementById("cu-datebox"),
+  var rangeBox = document.getElementById("cu-range"), kindBox = document.getElementById("cu-kind"), dateIn = document.getElementById("cu-date"), dateIn2 = document.getElementById("cu-date2"), dateBox = document.getElementById("cu-datebox"),
     sub = document.getElementById("cu-sub"), tiles = document.getElementById("cu-tiles"), btn = document.getElementById("cu-refresh");
-  dateIn.max = ago(0); dateIn.value = ago(0);
+  dateIn.max = ago(0); dateIn2.max = ago(0); dateIn.value = ls("vavi_cu_from") || ago(0); dateIn2.value = ls("vavi_cu_to") || ago(0);
   var range = ls("vavi_cu_range") || "today", kind = ls("vavi_cu_kind") || "all";
-  if (["today", "yesterday", "7", "30", "pick"].indexOf(range) < 0) range = "today";
+  if (range === "pick") range = "custom";
+  if (["today", "yesterday", "7", "30", "custom"].indexOf(range) < 0) range = "today";
   if (["all", "new", "repeat", "multi", "warn"].indexOf(kind) < 0) kind = "all";
-  var data = null, at = 0, busy = false, shown = 40, frauds = [], rows = [], fbNote = "", fbData = null;
+  var data = null, at = 0, busy = false, shown = 40, frauds = [], rows = [], fbNote = "", fbData = null, again = false;
   try { var tg = JSON.parse(ls("vavi_daycust_tags") || "null"); if (tg && tg.frauds) frauds = tg.frauds; } catch (e) {}
 
   function period() {
@@ -6877,7 +6895,7 @@ if (typeof module !== 'undefined' && module.exports) module.exports = api; else 
     if (range === "yesterday") return [ago(1), ago(1)];
     if (range === "7") return [ago(6), ago(0)];
     if (range === "30") return [ago(29), ago(0)];
-    var d = dateIn.value || ago(0); return [d, d];
+    var f = dateIn.value || ago(0), t = dateIn2.value || f; return f > t ? [t, f] : [f, t];
   }
   function ck(p) { return "vavi_nr_" + p[0] + "_" + p[1]; }
 
@@ -6909,8 +6927,9 @@ if (typeof module !== 'undefined' && module.exports) module.exports = api; else 
   function tile(n, label, cls) { var t = el("div", "cu-tile"); t.appendChild(el("b", cls || "", String(n))); t.appendChild(el("span", "", label)); return t; }
 
   function render() {
+    tiles.classList.remove("vdim"); host.classList.remove("vdim");
     host.textContent = ""; tiles.textContent = ""; kindBox.textContent = "";
-    pressed(rangeBox, range); dateBox.hidden = range !== "pick";
+    pressed(rangeBox, range); dateBox.hidden = range !== "custom";
     if (!data) return;
     var word = data.from === data.to ? (data.from === ago(0) ? "today" : "on " + dmy(data.from)) : "from " + dmy(data.from) + " to " + dmy(data.to);
     var tot = data.newCount + data.repeatCount;
@@ -6976,9 +6995,10 @@ if (typeof module !== 'undefined' && module.exports) module.exports = api; else 
         else if (range === "today") useFallback("Showing ", " while today is checked");   // a new day has no copy yet: show the latest saved day at once
       } catch (e) {}
     }
-    if (busy) { if (!data) host.textContent = "Loading …"; return; }
+    if (busy) { again = true; if (!data) host.textContent = "Loading …"; return; }
     busy = true; btn.disabled = true; btn.textContent = "Updating …";
-    if (!data || (data.from !== p[0] || data.to !== p[1]) && !fbNote) { host.textContent = "Loading …"; data = null; tiles.textContent = ""; kindBox.textContent = ""; }
+    if (!data) { host.textContent = "Loading …"; tiles.textContent = ""; kindBox.textContent = ""; }
+    else if ((data.from !== p[0] || data.to !== p[1]) && !fbNote) { tiles.classList.add("vdim"); host.classList.add("vdim"); sub.textContent = "Updating …"; }   // the numbers stay on screen, dimmed, until the new period arrives
     Promise.all([
       SH.call("new_repeat", { from: p[0], to: p[1] }, { tries: 2 }),
       SH.call("fraud_list", null, { tries: 2 }).catch(function () { return null; })
@@ -6992,7 +7012,7 @@ if (typeof module !== 'undefined' && module.exports) module.exports = api; else 
       try { var ks = []; for (var i = 0; i < localStorage.length; i++) { var kk = localStorage.key(i); if (kk && kk.indexOf("vavi_nr_2") === 0) ks.push(kk); } ks.sort().reverse().slice(6).forEach(function (x) { localStorage.removeItem(x); }); } catch (e) {}
       build(); render();
     }).catch(function (e) { if (!data) host.textContent = ""; sub.textContent = e.message + " Tap Refresh to try again."; })
-      .then(function () { busy = false; btn.disabled = false; });
+      .then(function () { busy = false; btn.disabled = false; btn.textContent = "Refresh"; tiles.classList.remove("vdim"); host.classList.remove("vdim"); if (again) { again = false; load(false); } });
   }
   // called after Send to Sheet: today's list is saved on the phone, so opening the card is instant
   window.VaviNrStore = function (r) {
@@ -7018,12 +7038,12 @@ if (typeof module !== 'undefined' && module.exports) module.exports = api; else 
   setTimeout(warm, 4000);
   document.addEventListener("visibilitychange", function () { if (!document.hidden) setTimeout(warm, 1500); });
   btn.addEventListener("click", function () { load(true); });
-  rangeBox.addEventListener("click", function (e) { var b = e.target.closest("button"); if (!b) return; range = b.getAttribute("data-v"); lsSet("vavi_cu_range", range); data = null; render(); load(false); });
+  rangeBox.addEventListener("click", function (e) { var b = e.target.closest("button"); if (!b) return; range = b.getAttribute("data-v"); lsSet("vavi_cu_range", range); fbNote = ""; pressed(rangeBox, range); dateBox.hidden = range !== "custom"; load(false); });
   kindBox.addEventListener("click", function (e) { var b = e.target.closest("button"); if (!b) return; kind = b.getAttribute("data-v"); lsSet("vavi_cu_kind", kind); shown = 40; render(); });
-  dateIn.addEventListener("change", function () { data = null; load(false); });
+  [dateIn, dateIn2].forEach(function (x) { x.addEventListener("change", function () { lsSet("vavi_cu_from", dateIn.value); lsSet("vavi_cu_to", dateIn2.value); load(false); }); });
   card.addEventListener("toggle", function () { if (card.open) load(false); });
   window.addEventListener("vavi:cust", function () { if (card.open) load(false); });
-  pressed(rangeBox, range); dateBox.hidden = range !== "pick";
+  pressed(rangeBox, range); dateBox.hidden = range !== "custom";
   if (card.open) setTimeout(function () { load(false); }, 500);
 })();
 </script>

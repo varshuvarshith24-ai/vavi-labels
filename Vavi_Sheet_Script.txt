@@ -1,0 +1,2525 @@
+/**
+ * VAVI COLLECTIONS - Meesho_Master connector
+ *
+ * Receives each day's orders from the Vavi Labels tool and adds them to the
+ * "Orders" sheet, skipping any order that is already there. It also keeps the
+ * "Daily Summary" sheet up to date and sends daily totals back to the tool's
+ * Dashboard.
+ *
+ * SETUP (once):
+ *  1. Change the SECRET below to a private password of your own.
+ *  2. Deploy > New deployment > Web app.
+ *       Execute as: Me      Who has access: Anyone
+ *  3. Copy the Web app URL into the tool (Sheet settings), with the same password.
+ */
+const SECRET = 'CHANGE-THIS-KEY';
+
+const ORDERS_SHEET = 'Orders';
+const DAILY_SHEET = 'Daily Summary';
+const FRAUD_SHEET = 'Fraud';
+const SKU_SHEET = 'SKU Setup';
+const PROFIT_SHEET = 'Profit';
+const COSTS_SHEET = 'Costs';
+const PROFIT_SKU_SHEET = 'Profit by SKU';
+const MONTHLY_SHEET = 'Monthly Summary';
+const DASH_SHEET = 'Dashboard';
+const HISTORY_SHEET = 'History';
+const FIRST_ROW = 5;                       // first data row on both sheets
+const ORDER_COLS = 14;                     // Orders: A..N (K = Order Date, L = Customer Name, M = Address, N = Size from the label)
+const CATEGORIES = [
+  '1 Mtr pack of 10',
+  '0.8 Mtr pack of 10',
+  '1 Mtr pack of 5',
+  '0.8 Mtr pack of 5',
+  'Dhanushri 0.8 Mtr pack of 10'
+];
+
+/* ------------------------------------------------------------------ web app */
+
+function doGet() {
+  return ContentService.createTextOutput('Vavi connector is running.');
+}
+
+// Your key is remembered by the script. When you paste a newer version of this script and leave the SECRET line as it is,
+// the key you set before keeps working. Typing a new key in the SECRET line changes it.
+function secret_() {
+  let saved = '';
+  try { saved = PropertiesService.getScriptProperties().getProperty('vavi_key') || ''; } catch (e) {}
+  if (SECRET && SECRET !== 'CHANGE-THIS-KEY') {
+    if (saved !== SECRET) { try { PropertiesService.getScriptProperties().setProperty('vavi_key', SECRET); } catch (e) {} }
+    return SECRET;
+  }
+  return saved;
+}
+
+function doPost(e) {
+  let out;
+  try {
+    const req = JSON.parse(e.postData.contents);
+    const key = secret_();
+    if (!key) throw new Error('Set your own SECRET in the script first.');
+    if (req.key !== key) throw new Error('Wrong key.');
+    ORD_MEMO_.on = true; ORD_MEMO_.rows = null; STATUS_MEMO_ = null; MAN_MEMO_ = null; MAN_APPLIED_ = null; CANC_MEMO_ = null; INFO_MEMO_ = null; CL_MEMO_ = null;
+    if (req.action === 'ping') {
+      out = { ok: true, message: 'Connected', lastBackup: lastBackup_(), scriptVersion: SCRIPT_VERSION };
+    } else if (req.action === 'health') {
+      out = health_();
+    } else if (req.action === 'settings_get') {
+      out = settingsGet_();
+    } else if (req.action === 'settings_save') {
+      out = settingsSave_(req.settings);
+    } else if (req.action === 'order_sizes') {
+      out = orderSizes_();
+    } else if (req.action === 'orderinfo_save') {
+      const ilock = LockService.getScriptLock();
+      ilock.waitLock(30000);
+      try { out = orderInfoSave_(req); } finally { ilock.releaseLock(); }
+    } else if (req.action === 'stats') {
+      out = stats_(!!req.fresh);
+    } else if (req.action === 'profit_get') {
+      out = profitGet_();
+    } else if (req.action === 'profit_save') {
+      const plock = LockService.getScriptLock();
+      plock.waitLock(30000);
+      try { out = profitSave_(req); statusCacheClear_(); } finally { plock.releaseLock(); }
+    } else if (req.action === 'ad_save') {
+      const alock = LockService.getScriptLock();
+      alock.waitLock(30000);
+      try { out = adSave_(req); } finally { alock.releaseLock(); }
+    } else if (req.action === 'ad_get') {
+      out = adGet_();
+    } else if (req.action === 'find') {
+      out = find_(req.q, !!req.archive, req.field);
+      try { out.badges = customerBadges_({ items: (out.results || []).map(function (o) { return o.archived ? {} : { orderNo: o.orderNo, name: o.name, address: o.address, pincode: o.pincode }; }) }).badges; } catch (be) { /* the page asks again by itself */ }
+    } else if (req.action === 'loyal') {
+      out = loyalCached_(req.min);
+    } else if (req.action === 'pincodes') {
+      out = { ok: true, pincodes: pincodes_(req.from, req.to) };
+    } else if (req.action === 'repeat') {
+      if (req.write) {
+        const rlock = LockService.getScriptLock();
+        rlock.waitLock(30000);
+        try { const rrows = ordersForInsights_(); out = { ok: true, repeat: repeat_(rrows), sheetRows: writeRepeatTab_(rrows) }; dropRepeatJob_(); } finally { rlock.releaseLock(); }
+      } else {
+        out = { ok: true, repeat: repeat_() };
+      }
+    } else if (req.action === 'new_repeat') {
+      out = newRepeat_(req.from, req.to);
+      try { out.badges = badgesOf_(out.customers); } catch (be) { /* the page asks again by itself */ }
+    } else if (req.action === 'day_customers') {
+      out = dayCustomers_(req.date);
+      try { out.badges = badgesOf_(out.customers); } catch (be) { /* the page asks again by itself */ }
+    } else if (req.action === 'sku_analysis') {
+      out = skuAnalysis_(req);
+    } else if (req.action === 'refresh_all') {
+      // after Send: one read of the orders feeds the Repeat tab, Frequent returners, High returns lines and the loyal list
+      const arows = ordersForInsights_();
+      const lmin = Math.max(2, Number(req.loyalMin) || 10);
+      if (req.writeOnly) {   // the slow part (writing the sheet tabs) runs on its own, after the app already has its data
+        out = { ok: true };
+        const wl2 = LockService.getScriptLock(); let gotW = false; try { wl2.waitLock(20000); gotW = true; } catch (le) { gotW = false; }
+        if (gotW) { try { out.sheetRows = writeRepeatTab_(arows); dropRepeatJob_(); try { out.hrRows = syncHighReturns_(arows); } catch (e3) {} } finally { wl2.releaseLock(); } } else out.sheetBusy = true;
+      } else {
+        out = { ok: true, repeat: repeat_(arows), returners: returners_(arows, req.min), loyal: loyal_(lmin, arows) };
+        try { if (req.date) { out.today = dayCustomers_(req.date, arows); try { out.today.badges = badgesOf_(out.today.customers, arows); } catch (be) {} } } catch (de) { /* the card loads it itself */ }
+        try { out.frauds = fraudList_().frauds; } catch (fe) { /* the card loads it itself */ }
+        try { if (req.date) { out.nr = newRepeat_(req.date, req.date, arows); try { out.nr.badges = badgesOf_(out.nr.customers, arows); } catch (be) {} } } catch (ne) { /* the card loads it itself */ }
+        try { const lj = JSON.stringify(out.loyal); if (lj.length < LOYAL_CACHE_MAX) CacheService.getScriptCache().put('loyal_' + loyalGen_(CacheService.getScriptCache()) + '_' + lmin, lj, LOYAL_CACHE_SECS); } catch (ce) {}
+        if (req.write !== false) {   // write:false = data only; the app asks for the sheet writes separately
+          const alock = LockService.getScriptLock();
+          let gotA = false; try { alock.waitLock(20000); gotA = true; } catch (le) { gotA = false; }
+          if (gotA) { try { out.sheetRows = writeRepeatTab_(arows); dropRepeatJob_(); try { out.hrRows = syncHighReturns_(arows); } catch (e3) {} } finally { alock.releaseLock(); } } else out.sheetBusy = true;
+        }
+      }
+    } else if (req.action === 'manual_status') {
+      out = manualSet_(req);
+    } else if (req.action === 'customer_history') {
+      out = customerHistory_(req);
+    } else if (req.action === 'customer_badges') {
+      out = customerBadges_(req);
+    } else if (req.action === 'returners') {
+      const rrows2 = ordersForInsights_();
+      out = { ok: true, returners: returners_(rrows2, req.min) };
+      if (req.write) {
+        const wl = LockService.getScriptLock();
+        let got2 = false; try { wl.waitLock(15000); got2 = true; } catch (le) { got2 = false; }
+        if (got2) { try { out.sheetRows = syncHighReturns_(rrows2); } finally { wl.releaseLock(); } } else out.sheetBusy = true;
+      }
+    } else if (req.action === 'insights') {
+      out = insights_(req.from, req.to);
+    } else if (req.action === 'format_get') {
+      let fj = ''; try { fj = PropertiesService.getScriptProperties().getProperty('vavi_wa_format') || ''; } catch (fe) {}
+      let fo = null; try { fo = fj ? JSON.parse(fj) : null; } catch (fe2) { fo = null; }
+      out = { ok: true, exists: !!fo, format: fo ? fo.format : null, t: fo ? fo.t : 0 };
+    } else if (req.action === 'format_save') {
+      // the WhatsApp summary layout is shared by every phone that uses this sheet
+      const fmt = req.format && typeof req.format === 'object' ? req.format : null;
+      if (!fmt) throw new Error('No format to save.');
+      const keep = {};
+      ['main', 'section', 'courierLine', 'catLine', 'skuLine', 'multiLine'].forEach(function (k) { if (typeof fmt[k] === 'string') keep[k] = fmt[k].slice(0, 2000); });
+      const rec = { format: keep, t: Number(req.t) || Date.now() };
+      PropertiesService.getScriptProperties().setProperty('vavi_wa_format', JSON.stringify(rec));
+      out = { ok: true, t: rec.t };
+    } else if (req.action === 'sku_get') {
+      out = skuGet_();
+    } else if (req.action === 'sku_seed') {
+      out = skuSeed_();
+    } else if (req.action === 'sku_save') {
+      const slock = LockService.getScriptLock();
+      slock.waitLock(30000);
+      try { out = skuSave_(req.categories); out.summaryError = queueJob_('summariesJob', function () { return refreshSummariesSafe_(); }); } finally { slock.releaseLock(); }   // the list is saved at once; the summary tabs follow in the back
+    } else if (req.action === 'fraud_lookup') {
+      out = fraudLookup_(req.orderNo);
+    } else if (req.action === 'fraud_list') {
+      out = fraudList_();
+    } else if (req.action === 'fraud_add') {
+      const flock = LockService.getScriptLock();
+      flock.waitLock(30000);
+      try { out = fraudAdd_(req.record || {}); widgetCacheClear_(); } finally { flock.releaseLock(); }
+    } else if (req.action === 'widget_week') {
+      out = widgetWeekCached_(req);
+    } else if (req.action === 'widget_repeat') {
+      out = widgetRepeatCached_(req);
+    } else if (req.action === 'widget_mix') {
+      out = widgetMixCached_(req);
+    } else if (req.action === 'add') {
+      const lock = LockService.getScriptLock();
+      lock.waitLock(30000);
+      try { out = addOrders_(req.rows || []); ordersMemoClear_(); statsCacheClear_(); loyalCacheClear_(); if (out && out.added > 0) { saveLastSent_(out.added, out.skipped); widgetWeekBump_(out.addedByDate); } } finally { lock.releaseLock(); }
+    } else {
+      throw new Error('Unknown action.');
+    }
+  } catch (err) {
+    out = { ok: false, error: String(err && err.message ? err.message : err) };
+  }
+  return ContentService.createTextOutput(JSON.stringify(out)).setMimeType(ContentService.MimeType.JSON);
+}
+
+/* -------------------------------------------------------- pure logic (tested) */
+
+function parseDmy_(s) {
+  const m = /^(\d{1,2})[-./](\d{1,2})[-./](\d{4})$/.exec(String(s || '').trim());
+  if (!m) return null;
+  const d = +m[1], mo = +m[2], y = +m[3];
+  if (mo < 1 || mo > 12 || d < 1 || d > 31) return null;
+  return { y: y, m: mo, d: d, key: y + '-' + pad2_(mo) + '-' + pad2_(d) };
+}
+
+function pad2_(n) { return (n < 10 ? '0' : '') + n; }
+
+// the value used to recognise an order that is already in the sheet
+function orderKey_(orderNo, awb) {
+  const o = String(orderNo == null ? '' : orderNo).trim();
+  if (o) return 'O:' + o;
+  const a = String(awb == null ? '' : awb).trim();
+  return a ? 'A:' + a : '';
+}
+
+// existing = Set of keys already in the sheet; rows = rows sent by the tool
+function planAdd_(existing, rows) {
+  const seen = new Set(existing);
+  const toAdd = [];
+  let skipped = 0, invalid = 0;
+  rows.forEach(function (r) {
+    const dt = parseDmy_(r.date);
+    const key = orderKey_(r.orderNo, r.awb);
+    if (!dt || !key) { invalid++; return; }
+    if (seen.has(key)) { skipped++; return; }
+    seen.add(key);
+    toAdd.push({ row: r, dateKey: dt.key, dt: dt });
+  });
+  return { toAdd: toAdd, skipped: skipped, invalid: invalid };
+}
+
+// orders = [{courier, category, payment, amount}] for ONE day
+function dailyValues_(orders) {
+  const total = orders.length;
+  const count = function (f) { return orders.filter(f).length; };
+  const sales = orders.reduce(function (a, o) { return a + (Number(o.amount) || 0); }, 0);
+  return [
+    total,
+    count(function (o) { return o.courier === 'Delhivery'; }),
+    count(function (o) { return o.courier === 'Xpress Bees'; }),
+    count(function (o) { return o.payment === 'COD'; }),
+    count(function (o) { return o.payment === 'Prepaid'; })
+  ].concat(CATEGORIES.map(function (c) { return count(function (o) { return o.category === c; }); }))
+   .concat([Math.round(sales), total ? Math.round(sales / total) : 0]);
+}
+
+// rows = [{dateKey, courier, category, payment, amount}] -> per-day totals for the dashboard
+function aggregateDays_(rows) {
+  const map = {};
+  rows.forEach(function (r) {
+    if (!r.dateKey) return;
+    const d = map[r.dateKey] || (map[r.dateKey] = { d: r.dateKey, total: 0, couriers: {}, cod: 0, prepaid: 0, cats: {}, states: {}, sales: 0 });
+    d.total++;
+    d.couriers[r.courier] = (d.couriers[r.courier] || 0) + 1;
+    if (r.payment === 'COD') d.cod++; else if (r.payment === 'Prepaid') d.prepaid++;
+    const cat = r.category || 'Other';
+    d.cats[cat] = (d.cats[cat] || 0) + 1;
+    const st = r.state || 'Unknown';
+    d.states[st] = (d.states[st] || 0) + 1;
+    d.sales += Number(r.amount) || 0;
+  });
+  return Object.keys(map).sort().map(function (k) { map[k].sales = Math.round(map[k].sales); return map[k]; });
+}
+
+/* ------------------------------------------------------------ SKU setup */
+/*
+ * "SKU Setup" tab: one row per SKU -> Category Order | Category | SKU Order | SKU (a category with no SKU has one row with the SKU cells empty).
+ * The tool reads it to group and sort the pick list and the PDFs, and writes it from Settings > Manage SKUs.
+ */
+const SKU_HEAD = ['Category Order', 'Category', 'SKU Order', 'SKU'];
+
+function skuKey_(s) { return String(s == null ? '' : s).replace(/\s+/g, ' ').trim().toLowerCase(); }
+
+// [{name, skus:[...]}] -> cleaned list, or throws a readable error
+function skuClean_(cats) {
+  if (!Array.isArray(cats)) throw new Error('The SKU list is missing.');
+  const seenCat = {}, seenSku = {};
+  return cats.map(function (c) {
+    const name = String(c && c.name != null ? c.name : '').replace(/\s+/g, ' ').trim();
+    if (!name) throw new Error('A category has no name.');
+    if (skuKey_(name) === 'other') throw new Error('"Other" is kept for SKUs that are not in your list, so it cannot be a category name.');
+    if (seenCat[skuKey_(name)]) throw new Error('The category "' + name + '" appears twice.');
+    seenCat[skuKey_(name)] = true;
+    const skus = (c.skus || []).map(function (x) { return String(x == null ? '' : x).replace(/\s+/g, ' ').trim(); }).filter(Boolean);
+    skus.forEach(function (x) {
+      if (seenSku[skuKey_(x)]) throw new Error('The SKU "' + x + '" is in the list twice.');
+      seenSku[skuKey_(x)] = true;
+    });
+    return { name: name, skus: skus };
+  });
+}
+
+function skuGet_() {
+  const sh = SpreadsheetApp.getActiveSpreadsheet().getSheetByName(SKU_SHEET);
+  if (!sh) return { ok: true, exists: false, categories: [] };
+  const last = lastRowWithValue_(sh, 2);
+  if (last < FIRST_ROW) return { ok: true, exists: true, categories: [] };
+  const rows = sh.getRange(FIRST_ROW, 1, last - FIRST_ROW + 1, 4).getValues();
+  const byName = {}, list = [];
+  rows.forEach(function (v, i) {
+    const name = String(v[1] || '').trim();
+    if (!name) return;
+    let c = byName[name];
+    if (!c) { c = byName[name] = { name: name, order: Number(v[0]) || (1e6 + i), skus: [] }; list.push(c); }
+    const sku = String(v[3] || '').trim();
+    if (sku) c.skus.push({ sku: sku, order: Number(v[2]) || (1e6 + i) });
+  });
+  list.sort(function (a, b) { return a.order - b.order; });
+  return {
+    ok: true, exists: true,
+    categories: list.map(function (c) {
+      c.skus.sort(function (a, b) { return a.order - b.order; });
+      return { name: c.name, skus: c.skus.map(function (x) { return x.sku; }) };
+    })
+  };
+}
+
+function skuSave_(cats) {
+  const clean = skuClean_(cats);
+  const ss = SpreadsheetApp.getActiveSpreadsheet();
+  let sh = ss.getSheetByName(SKU_SHEET);
+  if (!sh) {
+    sh = ss.insertSheet(SKU_SHEET);
+    sh.getRange(1, 1, 1, 1).setValues([['VAVI COLLECTIONS']]);
+    sh.getRange(2, 1, 1, 1).setValues([['SKU list: categories and SKUs in the order used for the pick list and the PDFs. Change it from the tool (Settings > Manage SKUs).']]);
+    const head = sh.getRange(FIRST_ROW - 1, 1, 1, SKU_HEAD.length);
+    head.setValues([SKU_HEAD]);
+    head.setFontWeight('bold').setBackground('#222222').setFontColor('#ffffff');
+    sh.getRange(1, 1, 1, 1).setFontWeight('bold');
+    sh.setFrozenRows(FIRST_ROW - 1);
+  }
+  const rows = [];
+  clean.forEach(function (c, ci) {
+    if (!c.skus.length) rows.push([ci + 1, c.name, '', '']);
+    c.skus.forEach(function (x, si) { rows.push([ci + 1, c.name, si + 1, x]); });
+  });
+  const max = sh.getMaxRows();
+  if (max >= FIRST_ROW) sh.getRange(FIRST_ROW, 1, max - FIRST_ROW + 1, SKU_HEAD.length).clearContent();
+  if (rows.length) {
+    if (FIRST_ROW + rows.length - 1 > max) sh.insertRowsAfter(max, FIRST_ROW + rows.length - 1 - max + 50);
+    sh.getRange(FIRST_ROW, 2, rows.length, 1).setNumberFormat('@');
+    sh.getRange(FIRST_ROW, 4, rows.length, 1).setNumberFormat('@');
+    sh.getRange(FIRST_ROW, 1, rows.length, SKU_HEAD.length).setValues(rows);
+  }
+  return { ok: true, categories: clean.length, skus: clean.reduce(function (a, c) { return a + c.skus.length; }, 0) };
+}
+
+// A starting list built from the SKUs and categories already in Orders (nothing is saved here).
+function skuSeed_() {
+  const sh = SpreadsheetApp.getActiveSpreadsheet().getSheetByName(ORDERS_SHEET);
+  if (!sh) throw new Error('Sheet "' + ORDERS_SHEET + '" not found.');
+  const rows = readOrders_(sh, lastRowWithValue_(sh, 1));
+  const byCat = {};
+  rows.forEach(function (v) {
+    const cat = String(v[5] || '').trim(), sku = String(v[4] || '').trim();
+    if (!cat || !sku) return;
+    const c = byCat[cat] || (byCat[cat] = {});
+    if (!c[skuKey_(sku)]) c[skuKey_(sku)] = sku;
+  });
+  const names = Object.keys(byCat);
+  const known = CATEGORIES.filter(function (n) { return byCat[n]; });
+  const extra = names.filter(function (n) { return CATEGORIES.indexOf(n) < 0; }).sort();
+  const categories = known.concat(extra).map(function (n) {
+    const skus = Object.keys(byCat[n]).map(function (k) { return byCat[n][k]; });
+    skus.sort(function (a, b) { return a.toUpperCase() < b.toUpperCase() ? -1 : a.toUpperCase() > b.toUpperCase() ? 1 : 0; });
+    return { name: n, skus: skus };
+  });
+  return { ok: true, categories: categories };
+}
+
+
+/* ------------------------------------------------------- customer insights */
+
+function letters_(s) { return String(s == null ? '' : s).toLowerCase().replace(/[^a-z]/g, ''); }
+
+function nameKey_(name) {
+  const t = String(name == null ? '' : name).toLowerCase().replace(/[^a-z\s]/g, ' ').split(/\s+/).filter(function (x) { return x.length > 0; });
+  t.sort();
+  return t.join(' ');
+}
+
+// the town or district printed just before the state in the address ("..., Jajpur, Odisha, 755014")
+function placeOf_(address, pin) {
+  const parts = String(address || '').split(',').map(function (x) { return x.trim(); }).filter(function (x) { return x; });
+  if (parts.length < 4) return '';
+  if (String(parts[parts.length - 1]).replace(/\D/g, '') !== pin) return '';
+  if (letters_(parts[parts.length - 2]) !== letters_(pinState_(pin))) return '';
+  return parts[parts.length - 3];
+}
+
+function topKey_(counts) {
+  let best = '', n = 0;
+  Object.keys(counts).forEach(function (k) { if (counts[k] > n) { n = counts[k]; best = k; } });
+  return best;
+}
+
+/* Customer History: when old orders are archived, each customer's totals (orders, value, first and last date) are kept here,
+ * so the loyal-customer check and Repeat customers still count orders that are no longer in the Orders tab. */
+const CUSTOMER_HISTORY_SHEET = 'Customer History';
+const CUSTOMER_HISTORY_HEAD = ['Customer Key', 'Name', 'Pincode', 'Orders', 'Value (Rs)', 'First Order', 'Last Order'];
+
+function readCustomerHistory_() {
+  const sh = SpreadsheetApp.getActiveSpreadsheet().getSheetByName(CUSTOMER_HISTORY_SHEET);
+  const out = {};
+  if (!sh) return out;
+  const last = lastRowWithValue_(sh, 1);
+  if (last < FIRST_ROW) return out;
+  sh.getRange(FIRST_ROW, 1, last - FIRST_ROW + 1, CUSTOMER_HISTORY_HEAD.length).getValues().forEach(function (v) {
+    const k = String(v[0]).trim();
+    if (!k) return;
+    out[k] = { key: k, name: String(v[1]), pincode: String(v[2]), orders: Number(v[3]) || 0, value: Number(v[4]) || 0, first: dateKeyOf_(v[5]) || String(v[5]), last: dateKeyOf_(v[6]) || String(v[6]) };
+  });
+  return out;
+}
+
+// adds the customers of the orders being archived to the history (existing customers are added to, not replaced)
+function writeCustomerHistory_(oldRows) {
+  const ss = SpreadsheetApp.getActiveSpreadsheet();
+  const hist = readCustomerHistory_();
+  const cm = customers_(oldRows, true);
+  Object.keys(cm.cust).forEach(function (k) {
+    const c = cm.cust[k], h = hist[k];
+    if (h) {
+      h.orders += c.orders.length; h.value += c.value;
+      if (c.first < h.first) h.first = c.first;
+      if (c.last >= h.last) { h.last = c.last; h.name = c.name; }
+    } else hist[k] = { key: k, name: c.name, pincode: c.pincode, orders: c.orders.length, value: c.value, first: c.first, last: c.last };
+  });
+  const rows = Object.keys(hist).sort().map(function (k) { const h = hist[k]; return [h.key, h.name, h.pincode, h.orders, Math.round(h.value * 100) / 100, h.first, h.last]; });
+  let sh = ss.getSheetByName(CUSTOMER_HISTORY_SHEET);
+  if (!sh) {
+    sh = ss.insertSheet(CUSTOMER_HISTORY_SHEET);
+    sh.getRange(1, 1, 1, 1).setValues([['VAVI COLLECTIONS']]);
+    sh.getRange(2, 1, 1, 1).setValues([['Totals of customers whose old orders were archived. Kept by the tool so loyal and repeat customers are still counted. Do not edit.']]);
+    const h = sh.getRange(FIRST_ROW - 1, 1, 1, CUSTOMER_HISTORY_HEAD.length);
+    h.setValues([CUSTOMER_HISTORY_HEAD]);
+    h.setFontWeight('bold').setBackground('#222222').setFontColor('#ffffff');
+    sh.getRange(1, 1, 1, 1).setFontWeight('bold');
+    sh.setFrozenRows(FIRST_ROW - 1);
+  }
+  const max = sh.getMaxRows();
+  if (max >= FIRST_ROW) sh.getRange(FIRST_ROW, 1, max - FIRST_ROW + 1, CUSTOMER_HISTORY_HEAD.length).clearContent();
+  if (rows.length) {
+    if (FIRST_ROW + rows.length - 1 > max) sh.insertRowsAfter(max, FIRST_ROW + rows.length - 1 - max + 20);
+    sh.getRange(FIRST_ROW, 1, rows.length, 3).setNumberFormat('@');
+    sh.getRange(FIRST_ROW, 1, rows.length, CUSTOMER_HISTORY_HEAD.length).setValues(rows);
+  }
+  return rows.length;
+}
+
+// One entry per customer (same name in any word order + same pincode), over every order that has a name.
+function customers_(rows, liveOnly) {
+  const cust = {};
+  let named = 0, total = 0;
+  rows.forEach(function (v) {
+    const dk = dateKeyOf_(v[0]);
+    if (!dk) return;
+    total++;
+    const pin = String(v[9] == null ? '' : v[9]).replace(/\D/g, '');
+    const nk = nameKey_(v[11]);
+    if (!nk || pin.length !== 6) return;
+    named++;
+    const k = nk + '|' + pin;
+    const amount = Number(v[8]) || 0;
+    const c = cust[k] || (cust[k] = { key: k, name: String(v[11]).trim(), address: '', pincode: pin, orders: [], value: 0, first: dk, last: dk });
+    c.value += amount;
+    if (dk < c.first) c.first = dk;
+    if (dk >= c.last) { c.last = dk; c.address = String(v[12] || '').trim(); c.name = String(v[11]).trim(); }
+    c.orders.push({ date: dk, orderNo: String(v[3] || ''), sku: String(v[4] || '').trim(), qty: Number(v[6]) || 1, value: Math.round(amount), payment: String(v[7] || '') });
+  });
+  if (!liveOnly) {                                       // add the customers of archived orders (Customer History tab)
+    const hist = readCustomerHistory_();
+    Object.keys(hist).forEach(function (k) {
+      const h = hist[k];
+      const c = cust[k] || (cust[k] = { key: k, name: h.name, address: '', pincode: h.pincode, orders: [], value: 0, first: h.first, last: h.last });
+      c.archived = h.orders; c.value += h.value;
+      if (h.first < c.first) c.first = h.first;
+      if (h.last > c.last) { c.last = h.last; if (!c.orders.length) c.name = h.name; }
+      named += h.orders; total += h.orders;
+    });
+  }
+  Object.keys(cust).forEach(function (k) { cust[k].n = cust[k].orders.length + (cust[k].archived || 0); });
+  return { cust: cust, named: named, total: total };
+}
+
+// The orders are read once per request: repeat, returners, loyal and history all share the same read (doPost turns this on and clears it).
+var ORD_MEMO_ = { on: false, rows: null };
+function ordersMemoClear_() { ORD_MEMO_.rows = null; }
+function ordersForInsights_() {
+  if (ORD_MEMO_.on && ORD_MEMO_.rows) return ORD_MEMO_.rows;
+  const sh = SpreadsheetApp.getActiveSpreadsheet().getSheetByName(ORDERS_SHEET);
+  if (!sh) throw new Error('Sheet "' + ORDERS_SHEET + '" not found.');
+  const gone = cancelledBase_();    // orders the Meesho Orders file says were cancelled: they stay in the sheet but are left out of histories and counts
+  let rows = readOrders_(sh, lastRowWithValue_(sh, 1));
+  if (gone.n) rows = rows.filter(function (v) { return !gone.set[baseNo_(v[3])]; });
+  if (ORD_MEMO_.on) ORD_MEMO_.rows = rows;
+  return rows;
+}
+function baseNo_(no) { return String(no == null ? '' : no).trim().replace(/_\d+$/, ''); }
+var CANC_MEMO_ = null;
+function cancelledBase_() {
+  if (CANC_MEMO_) return CANC_MEMO_;
+  const set = {}; let n = 0;
+  try {
+    const m = infoMap_();
+    Object.keys(m).forEach(function (k) { if (m[k].st === 'CANCELLED') { set[baseNo_(k)] = 1; n++; } });
+  } catch (e) { /* no Order Info tab yet: nothing is left out */ }
+  try {   // orders you marked Cancelled by hand (only while the payment sheet has no line for them)
+    const man = manualMap_(), mk = Object.keys(man).filter(function (k) { return man[k].s === 'cancelled'; });
+    if (mk.length) { const pay = statusMapPay_().map; mk.forEach(function (k) { if (!pay[k] && !set[baseNo_(k)]) { set[baseNo_(k)] = 1; n++; } }); }
+  } catch (e) { /* the Manual Status tab could not be read */ }
+  CANC_MEMO_ = { set: set, n: n }; return CANC_MEMO_;
+}
+
+// Top pincodes for from..to (yyyy-mm-dd, blank = all)
+function pincodes_(from, to, rowsIn) {
+  const rows = rowsIn || ordersForInsights_();
+  const pins = {};
+  let inRange = 0, withPin = 0;
+  rows.forEach(function (v) {
+    const dk = dateKeyOf_(v[0]);
+    if (!dk) return;
+    const pin = String(v[9] == null ? '' : v[9]).replace(/\D/g, '');
+    if ((!from || dk >= from) && (!to || dk <= to)) {
+      inRange++;
+      if (pin.length === 6) {
+        withPin++;
+        const p = pins[pin] || (pins[pin] = { pincode: pin, state: pinState_(pin), orders: 0, value: 0, places: {} });
+        p.orders++; p.value += Number(v[8]) || 0;
+        const pl = placeOf_(v[12], pin);
+        if (pl) p.places[pl] = (p.places[pl] || 0) + 1;
+      }
+    }
+  });
+  const pinList = Object.keys(pins).map(function (k) {
+    const p = pins[k];
+    return { pincode: p.pincode, state: p.state, place: topKey_(p.places), orders: p.orders, value: Math.round(p.value) };
+  }).sort(function (a, b) { return b.orders - a.orders || (a.pincode < b.pincode ? -1 : 1); });
+  return { top: pinList.slice(0, 15), distinct: pinList.length, orders: withPin, inRange: inRange };
+}
+
+// ---- the "Repeat Customers" tab: every customer with 2+ orders and what happened to those orders ----
+const REPEAT_SHEET = 'Repeat Customers';
+const REPEAT_HEAD = ['Customer Name', 'Pincode', 'Address', 'Orders (all time)', 'Archived Orders', 'Total Value (Rs)', 'First Order', 'Last Order', 'Paid', 'Shipped (paid)', 'RTO', 'Returned', 'Cancelled', 'Not Updated Yet', 'Came Back % (of finished)', 'Check', 'Top SKU', 'Latest Order Numbers'];
+
+function repeatTabRows_(rowsIn) {
+  const cm = customers_(rowsIn || ordersForInsights_());
+  const sm = statusMap_();
+  const out = Object.keys(cm.cust).map(function (k) { return cm.cust[k]; }).filter(function (c) { return c.n >= 2; }).map(function (c) {
+    const t = { paid: 0, shipped: 0, cancelled: 0, rto: 0, returned: 0, pending: 0 }, skus = {};
+    c.orders.forEach(function (o) {
+      const hit = sm.map[String(o.orderNo || '').trim()];
+      t[hit ? hit.st : 'pending']++;
+      skus[o.sku] = (skus[o.sku] || 0) + 1;
+    });
+    const finished = t.paid + t.shipped + t.rto + t.returned + t.cancelled, back = t.rto + t.returned;
+    const pct = finished ? Math.round(back / finished * 1000) / 10 : '';
+    const check = (back >= 2 || (finished >= 2 && back / finished >= 0.5)) ? 'Review' : (finished >= 2 && !back ? 'All paid' : '');
+    const latest = c.orders.slice().sort(function (a, b) { return a.date < b.date ? 1 : a.date > b.date ? -1 : 0; }).slice(0, 5).map(function (o) { return o.orderNo; }).join(', ');
+    return [c.name, c.pincode, c.address, c.n, c.archived || 0, Math.round(c.value), c.first, c.last, t.paid, t.shipped, t.rto, t.returned, t.cancelled, t.pending, pct, check, topKey_(skus), latest];
+  });
+  out.sort(function (a, b) { return b[10] + b[11] - (a[10] + a[11]) || b[3] - a[3] || b[5] - a[5]; });
+  return out;
+}
+
+function writeRepeatTab_(rowsIn) {
+  const ss = SpreadsheetApp.getActiveSpreadsheet();
+  const rows = repeatTabRows_(rowsIn);
+  let sh = ss.getSheetByName(REPEAT_SHEET);
+  if (!sh) {
+    sh = ss.insertSheet(REPEAT_SHEET);
+    sh.getRange(1, 1, 1, 1).setValues([['VAVI COLLECTIONS']]).setFontWeight('bold');
+    const h = sh.getRange(FIRST_ROW - 1, 1, 1, REPEAT_HEAD.length);
+    h.setValues([REPEAT_HEAD]);
+    h.setFontWeight('bold').setBackground('#222222').setFontColor('#ffffff');
+    sh.setFrozenRows(FIRST_ROW - 1);
+  }
+  sh.getRange(2, 1, 1, 1).setValues([['Customers with 2 or more orders, most RTO + returns first. Rebuilt by the tool a minute after every Send to Sheet and saved payment month, and by the Refresh button (updated ' + Utilities.formatDate(new Date(), tz_(), 'yyyy-MM-dd HH:mm') + '). Do not type here: it is replaced each time. Statuses come from the saved payment months; "Not Updated Yet" means the order is in none of them.']]);
+  const max = sh.getMaxRows();
+  if (max >= FIRST_ROW) sh.getRange(FIRST_ROW, 1, max - FIRST_ROW + 1, REPEAT_HEAD.length).clearContent();
+  if (rows.length) {
+    if (FIRST_ROW + rows.length - 1 > max) sh.insertRowsAfter(max, FIRST_ROW + rows.length - 1 - max + 20);
+    sh.getRange(FIRST_ROW, 2, rows.length, 1).setNumberFormat('@');          // pincode as text
+    sh.getRange(FIRST_ROW, 7, rows.length, 2).setNumberFormat('@');          // dates as text, yyyy-mm-dd
+    sh.getRange(FIRST_ROW, 1, rows.length, REPEAT_HEAD.length).setValues(rows);
+  }
+  SpreadsheetApp.flush();
+  return rows.length;
+}
+
+// never lets this tab stop orders or payments from being saved
+// The Repeat Customers tab is rebuilt in the background about a minute after a Send to Sheet / saved payment month, so those
+// taps return fast. Several sends in a row share one rebuild. If a background job cannot be set up, it is rebuilt right away.
+const REPEAT_JOB = 'repeatTabJob';
+function queueRepeatTab_() {
+  try {
+    const pending = ScriptApp.getProjectTriggers().some(function (t) { return t.getHandlerFunction() === REPEAT_JOB; });
+    if (!pending) ScriptApp.newTrigger(REPEAT_JOB).timeBased().after(45000).create();
+    return '';
+  } catch (err) { return writeRepeatTabSafe_(); }
+}
+// The tab was just rebuilt (Refresh, or the app right after a send): the queued background rebuild is no longer needed.
+function dropRepeatJob_() { try { ScriptApp.getProjectTriggers().forEach(function (t) { if (t.getHandlerFunction() === REPEAT_JOB) ScriptApp.deleteTrigger(t); }); } catch (e) {} }
+function repeatTabJob() {
+  ScriptApp.getProjectTriggers().forEach(function (t) { if (t.getHandlerFunction() === REPEAT_JOB) ScriptApp.deleteTrigger(t); });
+  const lock = LockService.getScriptLock();
+  lock.waitLock(30000);
+  try { writeRepeatTab_(); } finally { lock.releaseLock(); }
+}
+
+// Background jobs: summaries and the follow-up tab are rebuilt a little after the tap, so the tap itself stays fast.
+// If a job cannot be queued (triggers refused), the work is done right away instead, so nothing is ever skipped.
+function queueJob_(handler, inline) {
+  try {
+    const pending = ScriptApp.getProjectTriggers().some(function (t) { return t.getHandlerFunction() === handler; });
+    if (!pending) ScriptApp.newTrigger(handler).timeBased().after(45000).create();
+    return '';
+  } catch (err) { try { return inline() || ''; } catch (e2) { return String(e2 && e2.message ? e2.message : e2); } }
+}
+function dropJob_(handler) { try { ScriptApp.getProjectTriggers().forEach(function (t) { if (t.getHandlerFunction() === handler) ScriptApp.deleteTrigger(t); }); } catch (e) {} }
+function runJob_(handler, work) {
+  dropJob_(handler);
+  const lock = LockService.getScriptLock();
+  lock.waitLock(30000);
+  try { work(); } finally { lock.releaseLock(); }
+}
+function vizJob() { runJob_('vizJob', function () { try { writeVizTab_(); } catch (e) { /* a bonus record */ } try { syncHighReturns_(); } catch (e2) { /* a bonus record */ } try { widgetSnapshot_(); } catch (e3) { /* the widget computes it itself */ } }); }
+function summariesJob() { runJob_('summariesJob', function () { bgExtras_(); refreshSummaries_(); }); }
+
+function writeRepeatTabSafe_() {
+  try { writeRepeatTab_(); return ''; } catch (err) { return 'The Repeat Customers tab could not refresh: ' + (err && err.message ? err.message : err); }
+}
+
+// What happened to each order, from the saved payment months (tabs "Profit Lines yyyy-mm"). The newest payment line of an order decides.
+const ORDER_STATUS_OF = { 'Delivered': 'paid', 'Shipped': 'shipped', 'Cancelled': 'cancelled', 'Lost': 'lost', 'LOST': 'lost', 'RTO': 'rto', 'Return (same payment)': 'returned', 'Return (earlier payment taken back)': 'returned' };
+const ORDER_STATUS_RANK = { paid: 1, shipped: 1, cancelled: 2, rto: 3, lost: 3, returned: 4 };
+const STATUS_CACHE_KEY = 'status_v1', STATUS_CACHE_SECS = 21600, STATUS_CHUNK = 30000;
+var STATUS_MEMO_ = null;
+function statusCacheClear_() {
+  STATUS_MEMO_ = null; MAN_APPLIED_ = null;
+  widgetCacheClear_();
+  try {
+    const c = CacheService.getScriptCache(), n = Number(c.get(STATUS_CACHE_KEY + '_n')) || 0, ks = [STATUS_CACHE_KEY + '_n'];
+    for (let i = 0; i < n; i++) ks.push(STATUS_CACHE_KEY + '_' + i);
+    c.removeAll(ks);
+  } catch (err) { /* nothing to clear */ }
+}
+// Payment statuses of every order, kept 10 minutes (a Profit save clears them). Stored compactly in pieces of 30 KB.
+function statusMapPay_() {
+  if (ORD_MEMO_.on && STATUS_MEMO_) return STATUS_MEMO_;
+  let c = null;
+  try {
+    c = CacheService.getScriptCache();
+    const n = Number(c.get(STATUS_CACHE_KEY + '_n'));
+    if (n) {
+      let s = '', ok = true;
+      for (let i = 0; i < n; i++) { const part = c.get(STATUS_CACHE_KEY + '_' + i); if (part == null) { ok = false; break; } s += part; }
+      if (ok) {
+        const o = JSON.parse(s), map = {};
+        Object.keys(o.m).forEach(function (k) { const a = o.m[k]; map[k] = { st: a[0], pd: a[1], od: a[2], sm: a[3], sa: a[4] }; });
+        const got = { map: map, months: o.months, through: o.through, ordThrough: o.ordThrough }; if (ORD_MEMO_.on) STATUS_MEMO_ = got; return got;
+      }
+    }
+  } catch (err) { c = null; }
+  const fresh = statusMapFresh_();
+  if (ORD_MEMO_.on) STATUS_MEMO_ = fresh;
+  try {
+    if (c) {
+      const m = {};
+      Object.keys(fresh.map).forEach(function (k) { const h = fresh.map[k]; m[k] = [h.st, h.pd, h.od, h.sm, h.sa]; });
+      const s = JSON.stringify({ m: m, months: fresh.months, through: fresh.through, ordThrough: fresh.ordThrough }), n = Math.ceil(s.length / STATUS_CHUNK), put = {};
+      put[STATUS_CACHE_KEY + '_n'] = String(n);
+      for (let i = 0; i < n; i++) put[STATUS_CACHE_KEY + '_' + i] = s.substr(i * STATUS_CHUNK, STATUS_CHUNK);
+      c.putAll(put, STATUS_CACHE_SECS);
+    }
+  } catch (err) { /* no cache: the next call just reads the tabs */ }
+  return fresh;
+}
+// ---- Manual status: what you set by hand on an order (tab "Manual Status"). It shows everywhere except Profit, until the payment month is saved. Then the payment status wins and a difference is flagged. ----
+const MANUAL_SHEET = 'Manual Status', MANUAL_OK = { paid: 1, returned: 1, rto: 1, cancelled: 1 };
+var MAN_MEMO_ = null, MAN_APPLIED_ = null;
+function manualMap_() {
+  if (MAN_MEMO_) return MAN_MEMO_;
+  const map = {}, sh = SpreadsheetApp.getActiveSpreadsheet().getSheetByName(MANUAL_SHEET);
+  if (sh && sh.getLastRow() > 1) sh.getRange(2, 1, sh.getLastRow() - 1, 4).getValues().forEach(function (v) {
+    const no = String(v[0] == null ? '' : v[0]).trim(), s = String(v[1] || '').toLowerCase();
+    if (no && MANUAL_OK[s]) map[no] = { s: s, note: String(v[2] || ''), at: v[3] instanceof Date ? v[3].getTime() : Number(v[3]) || 0 };
+  });
+  MAN_MEMO_ = map; return map;
+}
+function statusMap_() {
+  const base = statusMapPay_();
+  if (MAN_APPLIED_ && MAN_APPLIED_.base === base) return MAN_APPLIED_.v;
+  const man = manualMap_(), keys = Object.keys(man), gone = cancelledBase_();
+  if (!keys.length && !gone.n) return base;
+  const map = {}; Object.keys(base.map).forEach(function (k) { map[k] = base.map[k]; });
+  if (gone.n) { const info = infoMap_(); Object.keys(info).forEach(function (no) { if (info[no].st === 'CANCELLED' && !map[no]) map[no] = { st: 'cancelled', pd: '', od: info[no].od || '', sm: '', sa: 0, oc: 1 }; }); }
+  keys.forEach(function (no) {
+    const m = man[no], p = base.map[no];
+    if (p) {
+      const bad = (m.s === 'paid' && ['returned', 'rto', 'cancelled', 'lost'].indexOf(p.st) >= 0) || (m.s !== 'paid' && p.st === 'paid');
+      map[no] = { st: p.st, pd: p.pd, od: p.od, sm: p.sm, sa: p.sa, man: m.s, mm: bad ? 1 : 0, mn: m.note, ma: m.at };
+    } else map[no] = { st: m.s, pd: '', od: '', sm: '', sa: 0, man: m.s, mm: 0, mn: m.note, ma: m.at, mo: 1 };
+  });
+  const v = { map: map, months: base.months, through: base.through, ordThrough: base.ordThrough };
+  MAN_APPLIED_ = { base: base, v: v }; return v;
+}
+function manualSet_(req) {
+  const no = String(req.orderNo || '').trim(), s = String(req.status || '').toLowerCase(), note = String(req.note || '').slice(0, 120);
+  if (!no) throw new Error('No order number.');
+  if (s && !MANUAL_OK[s]) throw new Error('Status must be Paid, Returned, RTO or Cancelled.');
+  const lock = LockService.getScriptLock(); lock.waitLock(20000);
+  try {
+    const ss = SpreadsheetApp.getActiveSpreadsheet();
+    let sh = ss.getSheetByName(MANUAL_SHEET);
+    if (!sh) { sh = ss.insertSheet(MANUAL_SHEET); sh.getRange(1, 1, 1, 4).setValues([['Order No', 'Status', 'Note', 'Set at']]).setFontWeight('bold'); sh.setFrozenRows(1); sh.getRange(1, 1, sh.getMaxRows(), 1).setNumberFormat('@'); }
+    const n = sh.getLastRow() - 1, ids = n > 0 ? sh.getRange(2, 1, n, 1).getValues() : [];
+    let row = 0; for (let i = 0; i < ids.length; i++) if (String(ids[i][0]).trim() === no) { row = i + 2; break; }
+    if (!s) { if (row) sh.deleteRow(row); }
+    else {
+      const vals = [[no, s, note, new Date()]];
+      if (row) sh.getRange(row, 1, 1, 4).setValues(vals); else sh.getRange(sh.getLastRow() + 1, 1, 1, 4).setValues(vals);
+    }
+  } finally { lock.releaseLock(); }
+  MAN_MEMO_ = null; MAN_APPLIED_ = null; CANC_MEMO_ = null; try { loyalCacheClear_(); } catch (e) {} widgetCacheClear_();
+  return { ok: true, orderNo: no, status: s };
+}
+function statusMapFresh_() {
+  const map = {}, months = [];
+  let through = '', ordThrough = '';
+  SpreadsheetApp.getActiveSpreadsheet().getSheets().forEach(function (sh) {
+    const name = sh.getName();
+    if (name.indexOf(LINES_PREFIX) !== 0) return;
+    const month = name.slice(LINES_PREFIX.length);
+    months.push(month);
+    profitRead_(sh, 9).forEach(function (v) {
+      const st = ORDER_STATUS_OF[String(v[7])];
+      const no = String(v[0]).trim();
+      if (!st || !no) return;     // claims and affiliate fees say nothing about an order
+      const raw = String(v[2] == null ? '' : v[2]).match(/^(\d{4}-\d{2}-\d{2})/);
+      const od = String(v[1] == null ? '' : v[1]).match(/^(\d{4}-\d{2}-\d{2})/) || [0, dateKeyOf_(v[1]) || ''];
+      if (od[1] > ordThrough) ordThrough = od[1];
+      const pd = raw ? raw[1] : (dateKeyOf_(v[2]) || (month + '-01'));   // a text date, a real date, or the month of the tab
+      if (pd > through) through = pd;
+      const cur = map[no];
+      if (!cur || pd > cur.pd || (pd === cur.pd && ORDER_STATUS_RANK[st] >= ORDER_STATUS_RANK[cur.st])) map[no] = { st: st, pd: pd, od: od[1] || '', sm: month, sa: Math.round((Number(v[8]) || 0) * 100) / 100 };
+    });
+  });
+  months.sort();
+  return { map: map, months: months, through: through, ordThrough: ordThrough };
+}
+function addStatus_(customers) {
+  const sm = statusMap_();
+  customers.forEach(function (c) {
+    const tally = { paid: 0, shipped: 0, cancelled: 0, rto: 0, returned: 0, pending: 0 };
+    (c.list || []).forEach(function (o) {
+      const hit = sm.map[String(o.orderNo || '').trim()];
+      o.st = hit ? hit.st : 'pending';
+      if (hit) { o.sm = hit.sm; o.sa = hit.sa; if (hit.man) { o.man = hit.man; o.mm = hit.mm; o.mn = hit.mn; } }
+      tally[o.st]++;
+    });
+    c.stat = tally;
+  });
+  return { months: sm.months, through: sm.through, ordThrough: sm.ordThrough };
+}
+
+// Repeat customers over every order that has a name
+function repeat_(rowsIn) {
+  const cm = customers_(rowsIn || ordersForInsights_()), keys = Object.keys(cm.cust);
+  const repeaters = keys.filter(function (k) { return cm.cust[k].n >= 2; }).map(function (k) {
+    const c = cm.cust[k];
+    const list = c.orders.slice().sort(function (a, b) { return a.date < b.date ? 1 : a.date > b.date ? -1 : 0; });
+    const skus = {}; c.orders.forEach(function (o) { skus[o.sku] = (skus[o.sku] || 0) + 1; });
+    return { name: c.name, address: c.address, pincode: c.pincode, orders: c.n, archived: c.archived || 0, value: Math.round(c.value), first: c.first, last: c.last, topSku: topKey_(skus), list: list.slice(0, 100) };
+  }).sort(function (a, b) { return b.orders - a.orders || b.value - a.value; });
+  const repeatOrders = repeaters.reduce(function (a, r) { return a + r.orders; }, 0);
+  const top = repeaters.slice(0, 20);
+  const checked = addStatus_(top);
+  return { customers: keys.length, repeatCustomers: repeaters.length, ordersFromRepeat: repeatOrders, ordersWithDetails: cm.named, totalOrders: cm.total, top: top, paymentMonths: checked.months, paidThrough: checked.through, orderedThrough: checked.ordThrough };
+}
+
+// ---- Customers who send orders back: people are matched on name spelling + the full address + pincode together ----
+const NAME_DROP = { mr: 1, mrs: 1, ms: 1, miss: 1, shri: 1, sri: 1, smt: 1, shree: 1, dr: 1, kumari: 0 };
+const ADDR_DROP = { road: 1, rd: 1, street: 1, st: 1, near: 1, opp: 1, opposite: 1, behind: 1, beside: 1, next: 1, to: 1, the: 1, of: 1, and: 1, in: 1, at: 1, main: 1, nagar: 1, colony: 1, post: 1, po: 1, dist: 1, district: 1, mandal: 1, village: 1, vill: 1, town: 1, city: 1, state: 1, india: 1, house: 1, hno: 1, no: 1, door: 1, flat: 1, floor: 1, plot: 1, lane: 1, area: 1, ps: 1, pin: 1, pincode: 1, landmark: 1, block: 1, via: 1, tq: 1, tal: 1, taluk: 1, taluka: 1 };
+function nameToks_(s) { return String(s == null ? '' : s).toLowerCase().replace(/[^a-z\s]/g, ' ').split(/\s+/).filter(function (x) { return x && !NAME_DROP[x]; }); }
+function addrToks_(s, pin) {
+  const seen = {};
+  return String(s == null ? '' : s).toLowerCase().replace(/[^a-z0-9]+/g, ' ').split(' ').filter(function (x) {
+    if (!x || x.length < 2 && !/\d/.test(x) || ADDR_DROP[x] || x === pin || /^\d{6}$/.test(x) || seen[x]) return false;
+    seen[x] = 1; return true;
+  });
+}
+function editLE1_(a, b) {
+  if (a === b) return true;
+  if (Math.abs(a.length - b.length) > 1 || a.length < 4 || b.length < 4) return false;
+  let i = 0; while (i < a.length && i < b.length && a[i] === b[i]) i++;
+  if (a.length === b.length) return a.slice(i + 1) === b.slice(i + 1);
+  return a.length > b.length ? a.slice(i + 1) === b.slice(i) : b.slice(i + 1) === a.slice(i);
+}
+function tokEq_(a, b, isName) {
+  if (a === b || editLE1_(a, b)) return true;
+  return !!isName && (a.length === 1 || b.length === 1) && a[0] === b[0];          // an initial matches the full name ("R" = "Ravi")
+}
+function tokMatches_(A, B, isName) {
+  const used = {}; let m = 0;
+  A.forEach(function (a) { for (let j = 0; j < B.length; j++) if (!used[j] && tokEq_(a, B[j], isName)) { used[j] = 1; m++; break; } });
+  return m;
+}
+function sameCustomer_(x, y) {                    // x, y: {nt, at}; same pincode already. Returns '', 'strong', 'likely' or 'weak'
+  if (!x.nt.length || !y.nt.length) return '';
+  const nm = tokMatches_(x.nt, y.nt, true), ns = nm / Math.max(x.nt.length, y.nt.length);
+  if (ns < 0.6) return '';
+  if (!x.at.length || !y.at.length) return ns >= 0.99 ? 'weak' : '';                 // no address saved: only name + pincode to go on
+  const am = tokMatches_(x.at, y.at, false), as = am / Math.min(x.at.length, y.at.length);
+  if (ns >= 0.99 && as >= 0.6) return 'strong';
+  if (as >= 0.75) return 'likely';
+  return '';                                                              // same name and pincode but a different address: treated as a different person
+}
+var CL_MEMO_ = null;
+function clusterCustomers_(rows) {
+  if (CL_MEMO_ && CL_MEMO_.rows === rows) return CL_MEMO_.v;   // the same orders were already grouped in this request
+  const v = clusterCustomersRaw_(rows);
+  if (ORD_MEMO_.on && rows === ORD_MEMO_.rows) CL_MEMO_ = { rows: rows, v: v };
+  return v;
+}
+function clusterCustomersRaw_(rows) {
+  const ids = {}, byPin = {};
+  rows.forEach(function (v) {
+    const dk = dateKeyOf_(v[0]), pin = String(v[9] == null ? '' : v[9]).replace(/\D/g, '');
+    if (!dk || pin.length !== 6 || !String(v[11] || '').trim()) return;
+    const nt = nameToks_(v[11]), at = addrToks_(v[12], pin), key = pin + '|' + nt.slice().sort().join(' ') + '|' + at.slice().sort().join(' ');
+    let id = ids[key];
+    if (!id) { id = ids[key] = { nt: nt, at: at, pin: pin, orders: [], name: String(v[11]).trim(), address: String(v[12] || '').trim(), names: {}, parent: null, conf: 'strong' }; id.parent = id; (byPin[pin] = byPin[pin] || []).push(id); }
+    id.names[String(v[11]).trim()] = 1;
+    id.orders.push({ date: dk, orderNo: String(v[3] || '').trim(), sku: String(v[4] || '').trim(), qty: Number(v[6]) || 1, value: Math.round(Number(v[8]) || 0), payment: String(v[7] || '') });
+  });
+  const find = function (n) { while (n.parent !== n) { n.parent = n.parent.parent; n = n.parent; } return n; };
+  const RANK = { strong: 0, likely: 1, weak: 2 };
+  Object.keys(byPin).forEach(function (pin) {
+    const L = byPin[pin];
+    for (let i = 0; i < L.length; i++) for (let j = i + 1; j < L.length; j++) {
+      const r = sameCustomer_(L[i], L[j]);
+      if (!r) continue;
+      const a = find(L[i]), b = find(L[j]);
+      const worst = [r, a.conf, b.conf].sort(function (p, q) { return RANK[q] - RANK[p]; })[0];
+      if (a !== b) b.parent = a;
+      a.conf = worst;
+    }
+  });
+  const groups = {};
+  Object.keys(ids).forEach(function (k) {
+    const id = ids[k], root = find(id);
+    const g = groups[root.pin + '|' + root.name + '|' + root.address] || (groups[root.pin + '|' + root.name + '|' + root.address] = { pincode: root.pin, conf: root.conf, ids: [] });
+    g.ids.push(id);
+  });
+  return Object.keys(groups).map(function (k) {
+    const g = groups[k], orders = [], names = {}; let latest = null;
+    g.ids.forEach(function (id) { id.orders.forEach(function (o) { orders.push(o); if (!latest || o.date >= latest.o.date) latest = { o: o, id: id }; }); Object.keys(id.names).forEach(function (n) { names[n] = 1; }); });
+    orders.sort(function (a, b) { return a.date < b.date ? 1 : a.date > b.date ? -1 : 0; });
+    return { name: latest.id.name, address: latest.id.address, pincode: g.pincode, conf: g.conf, names: Object.keys(names), list: orders };
+  });
+}
+
+// ---- SKU analysis: per category (period) orders, value, COD/Prepaid, states, months, SKUs and repeat buyers ----
+function skuAnalysis_(req, rowsIn) {
+  const ok = function (d) { return /^\d{4}-\d{2}-\d{2}$/.test(String(d || '')); };
+  const from = ok(req && req.from) ? req.from : '', to = ok(req && req.to) ? req.to : '';
+  const rows = rowsIn || ordersForInsights_();
+  const skuCat = {};
+  try { const g = skuGet_(); if (g.exists) g.categories.forEach(function (c) { c.skus.forEach(function (x) { skuCat[skuKey_(x)] = c.name; }); }); } catch (e) { /* use the category saved with each order */ }
+  const catOf = function (sku, saved) { return skuCat[skuKey_(sku)] || String(saved || '').trim() || 'Other'; };
+  const cats = {}, months = {}, orderCat = {};
+  let firstDate = '', lastDate = '', total = { orders: 0, value: 0 };
+  const catObj = function (n) { return cats[n] || (cats[n] = { name: n, orders: 0, units: 0, value: 0, cod: 0, prepaid: 0, states: {}, monthly: {}, skus: {}, customers: 0, repeatBuyers: 0 }); };
+  rows.forEach(function (v) {
+    const dk = dateKeyOf_(v[0]);
+    if (!dk) return;
+    if (!firstDate || dk < firstDate) firstDate = dk;
+    if (!lastDate || dk > lastDate) lastDate = dk;
+    const sku = String(v[4] == null ? '' : v[4]).trim(), cat = catOf(sku, v[5]);
+    const c = catObj(cat), ym = dk.slice(0, 7);
+    c.monthly[ym] = (c.monthly[ym] || 0) + 1; months[ym] = 1;           // the month chart always shows every month
+    const orderNo = String(v[3] == null ? '' : v[3]).trim();
+    if (orderNo) orderCat[orderNo] = cat;
+    if ((from && dk < from) || (to && dk > to)) return;
+    const qty = Number(v[6]) || 1, amt = Number(v[8]) || 0, pay = String(v[7] || '');
+    c.orders++; c.units += qty; c.value += amt;
+    if (pay === 'COD') c.cod++; else if (pay === 'Prepaid') c.prepaid++;
+    const st = pinState_(v[9]), so = c.states[st] || (c.states[st] = [0, 0]);
+    so[0]++; so[1] += amt;
+    const k = sku || '(no SKU)', sk = c.skus[k] || (c.skus[k] = { o: 0, u: 0, sizes: {} });
+    sk.o++; sk.u += qty;
+    const sz = String(v[13] == null ? '' : v[13]).trim();
+    if (sz) sk.sizes[sz] = (sk.sizes[sz] || 0) + qty;
+    total.orders++; total.value += amt;
+  });
+  // customers: the same person (name + address + pincode matching) who bought the same category more than once
+  let named = 0;
+  try {
+    clusterCustomers_(rows).forEach(function (cu) {
+      const per = {};
+      cu.list.forEach(function (o) {
+        if ((from && o.date < from) || (to && o.date > to)) return;
+        const cat = catOf(o.sku, orderCat[o.orderNo]);
+        per[cat] = (per[cat] || 0) + 1;
+      });
+      Object.keys(per).forEach(function (cat) { const c = catObj(cat); c.customers++; if (per[cat] >= 2) c.repeatBuyers++; });
+      named++;
+    });
+  } catch (e) { /* the rest of the analysis does not need it */ }
+  const list = Object.keys(cats).map(function (k) {
+    const c = cats[k];
+    Object.keys(c.skus).forEach(function (x) { if (!Object.keys(c.skus[x].sizes).length) delete c.skus[x].sizes; });
+    c.value = Math.round(c.value);
+    Object.keys(c.states).forEach(function (st) { c.states[st][1] = Math.round(c.states[st][1]); });
+    return c;
+  }).filter(function (c) { return c.orders > 0; }).sort(function (a, b) { return b.orders - a.orders || (a.name < b.name ? -1 : 1); });
+  return { ok: true, from: from, to: to, firstDate: firstDate, lastDate: lastDate, months: Object.keys(months).sort(), total: { orders: total.orders, value: Math.round(total.value) }, cats: list, updated: new Date().toISOString() };
+}
+function returners_(rowsIn, min, cap) {
+  min = Math.max(1, Number(min) || 2);
+  const cs = clusterCustomers_(rowsIn || ordersForInsights_());
+  const checked = addStatus_(cs);
+  const out = [];
+  cs.forEach(function (c) {
+    const st = c.stat, bad = st.returned;                                  // RTO is left out on purpose: only real returns count
+    if (bad < min) return;
+    const fin = st.paid + st.shipped + bad;
+    let lost = 0; c.list.forEach(function (o) { if (o.st === 'returned') lost += o.value; });
+    out.push({ name: c.name, names: c.names.length > 1 ? c.names.slice(0, 5) : [], address: c.address, pincode: c.pincode, conf: c.conf, orders: c.list.length, returned: st.returned, paid: st.paid + st.shipped, pending: st.pending, cancelled: st.cancelled,
+      pct: fin ? Math.round(bad / fin * 100) : 0, lost: lost, lastReturnNo: (c.list.filter(function (o) { return o.st === 'returned'; })[0] || {}).orderNo || '', lastReturnDate: (c.list.filter(function (o) { return o.st === 'returned'; })[0] || {}).date || '', first: c.list[c.list.length - 1].date, last: c.list[0].date, list: c.list.slice(0, 60) });
+  });
+  out.sort(function (a, b) { return b.returned - a.returned || b.pct - a.pct || b.orders - a.orders; });
+  return { customers: cs.length, listed: out.length, min: min, top: out.slice(0, cap || 100), paymentMonths: checked.months, paidThrough: checked.through };
+}
+// High-return customers live in the Fraud tab as lines of Type "High returns" (rewritten by the tool); your own fraud lines are never touched
+function syncHighReturns_(rowsIn) {
+  const ss = SpreadsheetApp.getActiveSpreadsheet(), R = returners_(rowsIn, 2, 400), zone = tz_();
+  let sh = ss.getSheetByName(FRAUD_SHEET);
+  if (!sh && !R.top.length) return 0;
+  sh = sh || fraudSheet_();
+  ensureFraudHead_(sh);
+  const keep = readFraudRows_(sh).filter(function (v) { return String(v[10] || '') !== HR_TYPE; }), oldLast = lastRowWithValue_(sh, 2);
+  const noon = function (k) { return Utilities.parseDate(k + ' 12:00:00', zone, 'yyyy-MM-dd HH:mm:ss'); };
+  const add = R.top.filter(function (c) { return c.lastReturnNo; }).map(function (c) {
+    const reason = c.returned + ' returned of ' + c.orders + ' orders (' + c.pct + '% of paid + returned). Added by the tool; refreshed automatically.';
+    return [noon(c.lastReturnDate || c.last), c.lastReturnNo, c.name, c.address, c.pincode, '', '', '', c.lost, reason, HR_TYPE, c.returned, c.orders, c.pct];
+  });
+  const all = keep.concat(add);
+  if (!all.length) return 0;
+  const need = FIRST_ROW + all.length - 1;
+  if (need > sh.getMaxRows()) sh.insertRowsAfter(sh.getMaxRows(), need - sh.getMaxRows() + 20);
+  sh.getRange(FIRST_ROW, 2, all.length, 4).setNumberFormat('@');
+  sh.getRange(FIRST_ROW, 10, all.length, 1).setNumberFormat('@');
+  sh.getRange(FIRST_ROW, 1, all.length, 1).setNumberFormat('dd-mm-yyyy');
+  sh.getRange(FIRST_ROW, 1, all.length, FRAUD_HEAD.length).setValues(all);
+  if (oldLast >= FIRST_ROW + all.length) sh.getRange(FIRST_ROW + all.length, 1, oldLast - (FIRST_ROW + all.length) + 1, FRAUD_HEAD.length).clearContent();
+  try { tidyFraud_(); } catch (e) { /* newest first is cosmetic */ }
+  SpreadsheetApp.flush();
+  return add.length;
+}
+
+// New vs repeat customers for a period (from/to = yyyy-mm-dd). A customer is REPEAT when the same person (name + address + pincode,
+// same matching as everywhere else) also has an order from before the period, otherwise NEW. Only orders in the sheet count.
+function newRepeat_(from, to, rowsIn) {
+  const ok = function (d) { return /^\d{4}-\d{2}-\d{2}$/.test(String(d || '')); };
+  if (!ok(from)) throw new Error('Pick a date.');
+  if (!ok(to)) to = from;
+  if (to < from) { const t = from; from = to; to = t; }
+  if ((Date.parse(to) - Date.parse(from)) / 86400000 > 366) throw new Error('Pick a period of at most one year.');
+  const rows = rowsIn || ordersForInsights_();
+  const pins = {}; let periodRows = 0;
+  rows.forEach(function (v) {
+    const k = dateKeyOf_(v[0]);
+    if (!k || k < from || k > to) return;
+    periodRows++;
+    const pin = String(v[9] == null ? '' : v[9]).replace(/\D/g, '');
+    if (pin.length === 6) pins[pin] = 1;
+  });
+  const cs = clusterCustomers_(rows.filter(function (v) {      // only the pincodes seen in the period, and nothing after it
+    const k = dateKeyOf_(v[0]);
+    return k && k <= to && pins[String(v[9] == null ? '' : v[9]).replace(/\D/g, '')];
+  }));
+  const list = []; let named = 0, newC = 0, repC = 0, newO = 0, repO = 0, multiNew = 0;
+  cs.forEach(function (c) {
+    const inP = c.list.filter(function (o) { return o.date >= from && o.date <= to; });
+    if (!inP.length) return;
+    const before = c.list.filter(function (o) { return o.date < from; });     // c.list is newest first
+    const kind = before.length ? 'repeat' : 'new', skus = {}; let units = 0, value = 0;
+    inP.forEach(function (o) { skus[o.sku] = (skus[o.sku] || 0) + o.qty; units += o.qty; value += o.value; });
+    named += inP.length;
+    if (kind === 'repeat') { repC++; repO += inP.length; } else { newC++; newO += inP.length; if (inP.length >= 2) multiNew++; }
+    list.push({ name: c.name, address: c.address, pincode: c.pincode, conf: c.conf, names: c.names.length > 1 ? c.names.slice(0, 4) : [], kind: kind, count: inP.length, units: units, value: value, skus: skus,
+      earlier: before.length ? { orders: before.length, first: before[before.length - 1].date, last: before[0].date } : null,
+      orders: inP.slice(0, 40).map(function (o) { return { date: o.date, orderNo: o.orderNo, sku: o.sku, qty: o.qty, value: o.value, payment: o.payment }; }) });
+  });
+  list.sort(function (a, b) { return b.count - a.count || (a.kind === b.kind ? (a.name < b.name ? -1 : 1) : (a.kind === 'repeat' ? -1 : 1)); });
+  return { ok: true, from: from, to: to, totalOrders: periodRows, namedOrders: named, unnamed: periodRows - named, newCount: newC, repeatCount: repC, newOrders: newO, repeatOrders: repO, newOrderedAgain: multiNew, customers: list.slice(0, 400) };
+}
+
+// Customers of one day (yyyy-mm-dd): who ordered, what, how many sub orders. Same name + address + pincode matching as everywhere else.
+function dayCustomers_(date, rowsIn) {
+  const day = /^\d{4}-\d{2}-\d{2}$/.test(String(date || '')) ? String(date) : '';
+  if (!day) throw new Error('Pick a date.');
+  const rows = (rowsIn || ordersForInsights_()).filter(function (v) { return dateKeyOf_(v[0]) === day; });
+  const cs = clusterCustomers_(rows);
+  const list = cs.map(function (c) {
+    const skus = {}; let units = 0, value = 0;
+    c.list.forEach(function (o) { skus[o.sku] = (skus[o.sku] || 0) + o.qty; units += o.qty; value += o.value; });
+    return { name: c.name, address: c.address, pincode: c.pincode, conf: c.conf, names: c.names.length > 1 ? c.names.slice(0, 4) : [], count: c.list.length, units: units, value: value, skus: skus, orders: c.list.slice(0, 40).map(function (o) { return { orderNo: o.orderNo, sku: o.sku, qty: o.qty, value: o.value, payment: o.payment }; }) };
+  }).sort(function (a, b) { return b.count - a.count || (a.name < b.name ? -1 : 1); });
+  const named = list.reduce(function (n, c) { return n + c.count; }, 0);
+  return { ok: true, date: day, totalOrders: rows.length, namedOrders: named, unnamed: rows.length - named, customers: list.slice(0, 400) };
+}
+
+// every order of one customer, with what happened to each (for the "Customer history" button)
+function customerHistory_(req, rowsIn) {
+  const rows = rowsIn || ordersForInsights_(), no = String(req.orderNo || '').trim();
+  let pin = String(req.pincode || '').replace(/\D/g, '');
+  if (no) for (let i = 0; i < rows.length; i++) if (String(rows[i][3] || '').trim() === no) { pin = String(rows[i][9] == null ? '' : rows[i][9]).replace(/\D/g, ''); break; }
+  if (pin.length !== 6) return { ok: true, found: false };
+  const mine = rows.filter(function (v) { return String(v[9] == null ? '' : v[9]).replace(/\D/g, '') === pin; });   // only this pincode is compared
+  const cs = clusterCustomers_(mine);
+  let hit = cs.filter(function (c) { return no && c.list.some(function (o) { return o.orderNo === no; }); })[0];
+  if (!hit) {                                                                    // fall back to the name + address on the record
+    const x = { nt: nameToks_(req.name), at: addrToks_(req.address, pin) };
+    hit = cs.filter(function (c) { return sameCustomer_(x, { nt: nameToks_(c.name), at: addrToks_(c.address, pin) }); })[0];
+  }
+  if (!hit) return { ok: true, found: false };
+  const checked = addStatus_([hit]), st = hit.stat;
+  return { ok: true, found: true, name: hit.name, address: hit.address, pincode: pin, conf: hit.conf, names: hit.names.length > 1 ? hit.names.slice(0, 5) : [], orders: hit.list.length, paid: st.paid + st.shipped, returned: st.returned, rto: st.rto, pending: st.pending, cancelled: st.cancelled, list: hit.list.slice(0, 80), paymentMonths: checked.months };
+}
+
+const SCRIPT_VERSION = '13 Dec 2026, 22:00';   // the app compares this with the version it expects (Settings > Health check)
+
+// One screen of "is everything in order": script version, saved payment months, size of the Orders tab, last backup
+function health_() {
+  const out = { ok: true, scriptVersion: SCRIPT_VERSION, ordersLimit: ARCHIVE_AT, lastBackup: '' };
+  try { out.lastBackup = lastBackup_(); } catch (e) { /* optional */ }
+  try {
+    const sh = SpreadsheetApp.getActiveSpreadsheet().getSheetByName(ORDERS_SHEET);
+    out.ordersRows = sh ? Math.max(0, lastRowWithValue_(sh, 1) - FIRST_ROW + 1) : 0;
+  } catch (e) { out.ordersRows = null; }
+  try {
+    const sm = statusMap_();
+    out.months = sm.months || []; out.paidThrough = sm.through || '';
+  } catch (e) { out.months = []; out.paidThrough = ''; }
+  return out;
+}
+
+// Checks settings (tier counts, gift level, high-returns count, fraud match %) kept in the script so every phone uses the same numbers
+function settingsGet_() {
+  let o = null;
+  try { o = JSON.parse(PropertiesService.getScriptProperties().getProperty('vavi_settings') || 'null'); } catch (e) { o = null; }
+  return { ok: true, settings: o && o.s ? o.s : null, at: o && o.at ? o.at : 0 };
+}
+function settingsSave_(st) {
+  st = st || {};
+  const n = function (k, lo, hi) { const v = Number(st[k]); if (!(v >= lo && v <= hi) || v % 1 !== 0) throw new Error('Setting "' + k + '" must be a whole number from ' + lo + ' to ' + hi + '.'); return v; };
+  const clean = { gold: n('gold', 2, 1000), silver: n('silver', 2, 1000), bronze: n('bronze', 2, 1000), ret: n('ret', 2, 50), pct: n('pct', 50, 100), gift: String(st.gift || '') };
+  if (['gold', 'silver', 'bronze'].indexOf(clean.gift) < 0) throw new Error('The gift level must be gold, silver or bronze.');
+  if (!(clean.gold > clean.silver && clean.silver > clean.bronze)) throw new Error('Gold must be higher than silver, and silver higher than bronze.');
+  const at = Date.now();
+  PropertiesService.getScriptProperties().setProperty('vavi_settings', JSON.stringify({ s: clean, at: at }));
+  return { ok: true, at: at };
+}
+
+// Badges for the customers of one answer (Today's customers, New vs repeat), computed in the same request so the page needs no second call
+function badgesOf_(customers, rowsIn) {
+  const items = (customers || []).slice(0, 150).map(function (c) { return { orderNo: c.orders && c.orders[0] ? c.orders[0].orderNo : '', name: c.name, address: c.address, pincode: c.pincode }; });
+  return items.length ? customerBadges_({ items: items }, rowsIn).badges : [];
+}
+// Badges for many customers in one call (search results, fraud lookup, labels): how many orders each customer has and how many came back.
+function customerBadges_(req, rowsIn) {
+  const items = Array.isArray(req.items) ? req.items.slice(0, 150) : [];
+  const rows = rowsIn || ordersForInsights_(), byPin = {}, pinOfNo = {};
+  rows.forEach(function (v) {
+    const pin = String(v[9] == null ? '' : v[9]).replace(/\D/g, '');
+    if (pin.length !== 6) return;
+    (byPin[pin] = byPin[pin] || []).push(v);
+    pinOfNo[String(v[3] || '').trim()] = pin;
+  });
+  const cl = {}, hits = [];
+  const res = items.map(function (it) {
+    const no = String(it.orderNo || '').trim();
+    let pin = String(it.pincode || '').replace(/\D/g, '');
+    if (no && pinOfNo[no]) pin = pinOfNo[no];
+    if (pin.length !== 6 || !byPin[pin]) return null;
+    const cs = cl[pin] || (cl[pin] = clusterCustomers_(byPin[pin]));
+    let hit = cs.filter(function (c) { return no && c.list.some(function (o) { return o.orderNo === no; }); })[0];
+    if (!hit) {
+      const x = { nt: nameToks_(it.name), at: addrToks_(it.address, pin) };
+      hit = cs.filter(function (c) { return sameCustomer_(x, { nt: nameToks_(c.name), at: addrToks_(c.address, pin) }); })[0];
+    }
+    if (!hit) return null;
+    if (hits.indexOf(hit) < 0) hits.push(hit);
+    return hit;
+  });
+  addStatus_(hits);
+  return { ok: true, badges: res.map(function (h) {
+    if (!h) return { found: false };
+    const st = h.stat;
+    return { found: true, orders: h.list.length, paid: st.paid + st.shipped, returned: st.returned, rto: st.rto, pending: st.pending, conf: h.conf };
+  }) };
+}
+
+// Sizes saved from the labels (Orders column N), by order number. Used by the profit calculator to price each size of a SKU.
+// ---- Order Info: the Meesho "Orders" download (one line per Sub Order No: size, status, state), saved so later months can find the size of each order ----
+const INFO_SHEET = 'Order Info', INFO_HEAD = ['Sub Order No', 'Order Date', 'SKU', 'Size', 'Status', 'State', 'Order Source'], INFO_MAX_ROWS = 6000;
+function infoRead_() {
+  const sh = SpreadsheetApp.getActiveSpreadsheet().getSheetByName(INFO_SHEET);
+  return sh ? profitRead_(sh, INFO_HEAD.length) : [];
+}
+var INFO_MEMO_ = null;
+function infoMap_() {
+  if (ORD_MEMO_.on && INFO_MEMO_) return INFO_MEMO_;
+  const m = {};
+  infoRead_().forEach(function (v) {
+    const no = String(v[0]).trim();
+    if (no) m[no] = { od: String(v[1] || ''), sku: String(v[2] || ''), sz: String(v[3] == null ? '' : v[3]).trim(), st: String(v[4] || '').trim().toUpperCase(), state: String(v[5] || '') };
+  });
+  if (ORD_MEMO_.on) INFO_MEMO_ = m;
+  return m;
+}
+function orderInfoSave_(req) {
+  const inc = req.rows;
+  if (!Array.isArray(inc) || !inc.length) throw new Error('No rows were sent.');
+  if (inc.length > INFO_MAX_ROWS) throw new Error('Too many rows in one go.');
+  const sh = profitTab_(INFO_SHEET, 'Meesho Orders download: size and status of each order. Saved by the tool (Profit or Dispatched vs paid page). A newer upload replaces the older line of the same order.', INFO_HEAD);
+  try { const hc = sh.getRange(FIRST_ROW - 1, INFO_HEAD.length); if (!String(hc.getValue() || '').trim()) hc.setValue(INFO_HEAD[INFO_HEAD.length - 1]).setFontWeight('bold').setBackground('#222222').setFontColor('#ffffff'); } catch (e) {}   // older tabs get the new column title
+  const have = profitRead_(sh, INFO_HEAD.length), idx = {};
+  have.forEach(function (v, i) { idx[String(v[0]).trim()] = i; });
+  let added = 0, updated = 0;
+  inc.forEach(function (r) {
+    if (!Array.isArray(r)) return;
+    const no = String(r[0] == null ? '' : r[0]).trim();
+    if (!no) return;
+    const row = [no, String(r[1] || '').slice(0, 10), String(r[2] || '').slice(0, 120), String(r[3] || '').slice(0, 40), String(r[4] || '').trim().toUpperCase().slice(0, 40), String(r[5] || '').slice(0, 60), String(r[6] || '').trim() === 'Ad order' ? 'Ad order' : String(r[6] || '').trim() === 'Other' ? 'Other' : ''];
+    if (idx[no] !== undefined) { have[idx[no]] = row; updated++; } else { idx[no] = have.length; have.push(row); added++; }
+  });
+  have.sort(function (a, b) { return a[1] < b[1] ? 1 : a[1] > b[1] ? -1 : 0; });   // newest first
+  profitWrite_(sh, INFO_HEAD, have);
+  CANC_MEMO_ = null; INFO_MEMO_ = null; try { loyalCacheClear_(); widgetCacheClear_(); } catch (e) {}
+  let hidden = 0;
+  try {
+    const gone = cancelledBase_();
+    if (gone.n) { const osh = SpreadsheetApp.getActiveSpreadsheet().getSheetByName(ORDERS_SHEET); if (osh) readOrders_(osh, lastRowWithValue_(osh, 1), 4).forEach(function (v) { if (gone.set[baseNo_(v[3])]) hidden++; }); }
+  } catch (e) { hidden = 0; }
+  return { ok: true, added: added, updated: updated, total: have.length, cancelledInSheet: hidden };
+}
+
+function orderSizes_() {
+  const sh = SpreadsheetApp.getActiveSpreadsheet().getSheetByName(ORDERS_SHEET);
+  const out = {};
+  if (sh) {
+    const last = lastRowWithValue_(sh, 1);
+    readOrders_(sh, last).forEach(function (v) {
+      const no = String(v[3] == null ? '' : v[3]).trim(), sz = String(v[13] == null ? '' : v[13]).trim();
+      if (no && sz) out[no] = sz;
+    });
+  }
+  const info = infoMap_(); let infoN = 0;
+  Object.keys(info).forEach(function (no) { infoN++; if (info[no].sz) out[no] = info[no].sz; });   // the Meesho Orders file is the more exact source
+  return { ok: true, sizes: out, count: Object.keys(out).length, infoCount: infoN };
+}
+
+function insights_(from, to) {
+  const rows = ordersForInsights_();
+  return { ok: true, pincodes: pincodes_(from, to, rows), repeat: repeat_(rows) };
+}
+
+// Customers with at least `min` orders (default 10), with their order numbers, so the labels page can tell how many came before today's labels.
+// Loyal list is the slowest check (it reads every order). Keep the answer for 6 hours; any Send to Sheet that adds orders drops it.
+const LOYAL_CACHE_SECS = 21600, LOYAL_CACHE_MAX = 90000;
+function loyalGen_(c) { return c.get('loyal_gen') || '0'; }
+function loyalCached_(min) {
+  const m = Math.max(2, Number(min) || 10);
+  let c = null, key = '';
+  try {
+    c = CacheService.getScriptCache(); key = 'loyal_' + loyalGen_(c) + '_' + m;
+    const hit = c.get(key);
+    if (hit) return JSON.parse(hit);
+  } catch (e) { c = null; }
+  const out = loyal_(m);
+  try { const j = JSON.stringify(out); if (c && j.length < LOYAL_CACHE_MAX) c.put(key, j, LOYAL_CACHE_SECS); } catch (e) {}
+  return out;
+}
+function loyalCacheClear_() { try { CacheService.getScriptCache().put('loyal_gen', String(Date.now()), LOYAL_CACHE_SECS); } catch (e) {} }
+
+function loyal_(min, rowsIn) {
+  const m = Math.max(2, Number(min) || 10);
+  const cm = customers_(rowsIn || ordersForInsights_());
+  const out = Object.keys(cm.cust).map(function (k) { return cm.cust[k]; }).filter(function (c) { return c.n >= m; }).map(function (c) {
+    return { key: c.key, name: c.name, pincode: c.pincode, orders: c.n, archived: c.archived || 0, value: Math.round(c.value), first: c.first, last: c.last, orderNos: c.orders.map(function (o) { return o.orderNo; }) };
+  }).sort(function (a, b) { return b.orders - a.orders; });
+  return { ok: true, min: m, customers: out };
+}
+
+// Search by order number, AWB (part of it is enough) or customer name. Newest first, at most 25 results.
+// With archive = true the old archive sheets in Drive ("Meesho Orders Archive") are searched too (slower).
+function findRow_(v, idKey, nameKey, addrToks) {
+  if (idKey && (String(v[3] == null ? '' : v[3]).toLowerCase().indexOf(idKey) >= 0 || String(v[2] == null ? '' : v[2]).toLowerCase().indexOf(idKey) >= 0)) return true;
+  if (nameKey && String(v[11] == null ? '' : v[11]).replace(/\s+/g, ' ').toLowerCase().indexOf(nameKey) >= 0) return true;
+  if (addrToks && addrToks.length) {   // every word typed must be somewhere in the address, city, state or pincode
+    const hay = (String(v[12] == null ? '' : v[12]) + ' ' + String(v[9] == null ? '' : v[9])).toLowerCase();
+    return addrToks.every(function (t) { return hay.indexOf(t) >= 0; });
+  }
+  return false;
+}
+function findObj_(v, archived) {
+  return { date: dateKeyOf_(v[0]) || '', courier: String(v[1] || ''), awb: String(v[2] || ''), orderNo: String(v[3] || ''), sku: String(v[4] || ''), category: String(v[5] || ''), qty: Number(v[6]) || 1, payment: String(v[7] || ''), value: Number(v[8]) || 0, pincode: String(v[9] || ''), orderDate: v[10] === '' || v[10] == null ? '' : (dateKeyOf_(v[10]) || ''), name: String(v[11] || '').trim(), address: String(v[12] || '').trim(), archived: !!archived };
+}
+function find_(q, archive, field) {
+  const raw = String(q == null ? '' : q).trim();
+  const idKey = raw.replace(/\s+/g, '').toLowerCase().length >= 5 ? raw.replace(/\s+/g, '').toLowerCase() : '';
+  const nm = raw.replace(/\s+/g, ' ').toLowerCase();
+  const f = ['number', 'name', 'address'].indexOf(field) >= 0 ? field : 'all';
+  const nameKey = (f === 'all' || f === 'name') && nm.length >= 3 && /[^\d\s_]/.test(nm) ? nm : '';
+  const addrToks = (f === 'all' || f === 'address') ? raw.toLowerCase().split(/[\s,;]+/).filter(function (t) { return t.length >= 3 || (t.length >= 2 && /[a-z]/.test(t)); }) : [];
+  const idUse = (f === 'all' || f === 'number') ? idKey : '';
+  if (!idUse && !nameKey && !addrToks.length) throw new Error(f === 'number' ? 'Type at least 5 characters of the order number or AWB.' : f === 'name' ? 'Type at least 3 letters of the customer name.' : 'Type a city, state, pincode or part of an address (at least 3 characters).');
+  const sh = SpreadsheetApp.getActiveSpreadsheet().getSheetByName(ORDERS_SHEET);
+  if (!sh) throw new Error('Sheet "' + ORDERS_SHEET + '" not found.');
+  const results = []; let total = 0, searchedFiles = 0, archiveError = '';
+  function scan(rows, archived) {
+    for (let i = 0; i < rows.length; i++) {   // newest first, like the sheet
+      const v = rows[i];
+      if (!findRow_(v, idUse, nameKey, addrToks)) continue;
+      total++;
+      if (results.length < 25) results.push(findObj_(v, archived));
+    }
+  }
+  scan(readOrders_(sh, lastRowWithValue_(sh, 1)), false);
+  if (archive) {
+    try {
+      const it = DriveApp.getFoldersByName(ARCHIVE_FOLDER);
+      if (it.hasNext()) {
+        const files = it.next().getFiles(), list = [];
+        while (files.hasNext()) list.push(files.next());
+        list.sort(function (a, b) { return a.getName() < b.getName() ? 1 : -1; });   // newest archive first
+        list.forEach(function (f) {
+          const osh = SpreadsheetApp.openById(f.getId()).getSheetByName('Orders');
+          if (!osh || osh.getLastRow() < 2) return;
+          searchedFiles++;
+          scan(osh.getRange(2, 1, osh.getLastRow() - 1, ORDER_COLS).getValues(), true);
+        });
+      }
+    } catch (err) { archiveError = 'The archive could not be searched: ' + (err && err.message ? err.message : err); }
+  }
+  try {   // payment status of each order found, from the payment months saved in Settlements
+    if (results.length) {
+      const sm = statusMap_();
+      results.forEach(function (o) { const hit = sm.map[String(o.orderNo || '').trim()]; o.st = hit ? hit.st : 'pending'; if (hit) { o.sm = hit.sm; o.sa = hit.sa; if (hit.man) { o.man = hit.man; o.mm = hit.mm; o.mn = hit.mn; } } });
+    }
+  } catch (e) { /* the search itself still works without the status */ }
+  return { ok: true, q: raw, total: total, results: results, archiveSearched: !!archive, archiveFiles: searchedFiles, archiveError: archiveError };
+}
+
+/* ------------------------------------------------------- phone widget (one call) */
+
+// The answer is kept (6 hours) and rebuilt in the background after every Send to Sheet, saved payment month or fraud report,
+// so the phone widget gets it straight away instead of waiting for the sheet to read everything.
+const WIDGET_CACHE_SECS = 21600;
+function widgetGen_(c) { return c.get('widget_gen') || '0'; }
+function widgetCacheClear_() { try { CacheService.getScriptCache().put('widget_gen', String(Date.now()), WIDGET_CACHE_SECS); } catch (e) {} }
+// last good answers live in the script properties in small pieces (a property holds 9 KB), so a request never has to wait for a rebuild
+function propSetJson_(name, obj) {
+  const j = JSON.stringify(obj), n = Math.ceil(j.length / 8000), m = {};
+  m[name + '_n'] = String(n);
+  for (let i = 0; i < n; i++) m[name + '_' + i] = j.substr(i * 8000, 8000);
+  PropertiesService.getScriptProperties().setProperties(m, false);
+}
+function propGetJson_(name) {
+  const props = PropertiesService.getScriptProperties(), n = Number(props.getProperty(name + '_n')) || 0;
+  if (!n) return null;
+  let s = '';
+  for (let i = 0; i < n; i++) { const part = props.getProperty(name + '_' + i); if (part == null) return null; s += part; }
+  return JSON.parse(s);
+}
+// an hourly job (created by itself the first time the widget calls) keeps the saved answers fresh, so the phone never waits
+function widgetRefreshJob() {
+  const lock = LockService.getScriptLock();
+  try { lock.waitLock(20000); } catch (e) { return; }
+  try { widgetSnapshot_(); } finally { lock.releaseLock(); }
+}
+function ensureWidgetTrigger_(c) {
+  try {
+    if (c && c.get('widget_trig')) return;
+    const has = ScriptApp.getProjectTriggers().some(function (t) { return t.getHandlerFunction() === 'widgetRefreshJob'; });
+    if (!has) ScriptApp.newTrigger('widgetRefreshJob').timeBased().everyHours(1).create();
+    if (c) c.put('widget_trig', '1', WIDGET_CACHE_SECS);
+  } catch (e) { /* the saved answer is still rebuilt after every Send */ }
+}
+function widgetRepeatCached_(req) {
+  req = req || {};
+  const date = /^\d{4}-\d{2}-\d{2}$/.test(String(req.date || '')) ? String(req.date) : Utilities.formatDate(new Date(), tz_(), 'yyyy-MM-dd');
+  const lmin = Math.max(2, Number(req.loyalMin) || 10);
+  let c = null, key = '';
+  try {
+    c = CacheService.getScriptCache(); key = 'wr_' + widgetGen_(c) + '_' + date + '_' + lmin + (req.exact ? 'x' : '');
+    const hit = c.get(key);
+    if (hit && !req.fresh) { const o = JSON.parse(hit); o.cached = true; return o; }
+  } catch (e) { c = null; }
+  ensureWidgetTrigger_(c);
+  if (!req.fresh && !req.exact) {   // today's view: serve the last good answer for this day at once (it is rebuilt in the background)
+    try {
+      const last = propGetJson_('widget_repeat_last');
+      if (last && last.reqDate === date && last.lmin === lmin) { const o = last.data; o.cached = true; o.stale = true; try { if (c) c.put(key, JSON.stringify(o), 600); } catch (e4) {} return o; }
+    } catch (e2) { /* compute below */ }
+  }
+  const out = widgetRepeat_({ date: date, loyalMin: lmin, exact: !!req.exact });
+  try { const j = JSON.stringify(out); if (c && j.length < 90000) c.put(key, j, WIDGET_CACHE_SECS); } catch (e) {}
+  if (!req.exact) { try { propSetJson_('widget_repeat_last', { reqDate: date, lmin: lmin, data: out }); } catch (e3) {} }
+  return out;
+}
+
+// Week Strip widget: only the last 10 days and the last-sent line.
+// A copy of the last good answer is kept in the script properties; every Send to Sheet adds its new orders to that copy at once
+// (widgetWeekBump_), so the widget is right straight after a send. The background job later rebuilds it exactly from the sheet.
+const WIDGET_WEEK_PROP = 'widget_week_last';
+function widgetWeekBump_(added) {
+  try {
+    const props = PropertiesService.getScriptProperties();
+    const raw = props.getProperty(WIDGET_WEEK_PROP);
+    if (!raw) return;
+    const o = JSON.parse(raw), map = {};
+    (o.days || []).forEach(function (d) { map[d.d] = Number(d.total) || 0; });
+    Object.keys(added || {}).forEach(function (k) { map[k] = (map[k] || 0) + (Number(added[k]) || 0); });
+    o.days = Object.keys(map).sort().slice(-10).map(function (k) { return { d: k, total: map[k] }; });
+    const ls = lastSent_(); if (ls) o.lastSent = ls;
+    props.setProperty(WIDGET_WEEK_PROP, JSON.stringify(o));
+  } catch (e) { /* the background rebuild fixes it */ }
+}
+function widgetWeekCached_(req) {
+  req = req || {};
+  let c = null, key = '';
+  try {
+    c = CacheService.getScriptCache(); key = 'ww_' + widgetGen_(c);
+    const hit = c.get(key);
+    if (hit && !req.fresh) { const o = JSON.parse(hit); o.cached = true; return o; }
+  } catch (e) { c = null; }
+  ensureWidgetTrigger_(c);
+  let out = null;
+  if (!req.fresh) {
+    try { const raw = PropertiesService.getScriptProperties().getProperty(WIDGET_WEEK_PROP); if (raw) { out = JSON.parse(raw); out.cached = true; } } catch (e2) { out = null; }
+  }
+  if (!out) {
+    const s = stats_(!!req.fresh);
+    out = { ok: true, days: (s.days || []).slice(-10).map(function (d) { return { d: d.d, total: d.total }; }), lastSent: s.lastSent || lastSent_() };
+    try { PropertiesService.getScriptProperties().setProperty(WIDGET_WEEK_PROP, JSON.stringify(out)); } catch (e3) {}
+  }
+  out.ok = true;
+  try { if (c) c.put(key, JSON.stringify(out), WIDGET_CACHE_SECS); } catch (e) {}
+  return out;
+}
+function widgetSnapshot_() { try { widgetWeekCached_({ fresh: true }); } catch (e) { /* the widget computes it itself */ } try { widgetMixCached_({ fresh: true }); } catch (e1) {} widgetRepeatCached_({ fresh: true }); }
+
+// For the small iPhone widget "New vs Regular": today's customers split into first-time buyers (their first order ever is today) and returning ones.
+// If today has no orders yet, the latest day with orders is used.
+function widgetMix_(req) {
+  const rows = ordersForInsights_();
+  let day = /^\d{4}-\d{2}-\d{2}$/.test(String(req.date || '')) ? String(req.date) : '', latest = '', hasDay = false;
+  rows.forEach(function (v) { const k = dateKeyOf_(v[0]); if (!k) return; if (k > latest) latest = k; if (k === day) hasDay = true; });
+  if (!hasDay) day = latest;
+  if (!day) return { ok: true, date: '', totalOrders: 0, newCust: 0, regCust: 0, newOrders: 0, regOrders: 0, unnamed: 0 };
+  const today = dayCustomers_(day, rows), cm = customers_(rows);
+  let nc = 0, rc = 0, no = 0, ro = 0;
+  today.customers.forEach(function (c) {
+    const hit = cm.cust[nameKey_(c.name) + '|' + c.pincode];
+    if (hit && hit.first < day) { rc++; ro += c.count; } else { nc++; no += c.count; }   // first order earlier than this day = returning
+  });
+  return { ok: true, date: day, totalOrders: today.totalOrders, newCust: nc, regCust: rc, newOrders: no, regOrders: ro, unnamed: today.unnamed };
+}
+function widgetMixCached_(req) {
+  req = req || {};
+  let c = null, key = '';
+  const day = /^\d{4}-\d{2}-\d{2}$/.test(String(req.date || '')) ? String(req.date) : 'x';
+  try {
+    c = CacheService.getScriptCache(); key = 'wm_' + widgetGen_(c) + '_' + day;
+    const hit = c.get(key);
+    if (hit && !req.fresh) { const o = JSON.parse(hit); o.cached = true; return o; }
+  } catch (e) { c = null; }
+  const out = widgetMix_(req);
+  try { if (c) c.put(key, JSON.stringify(out), WIDGET_CACHE_SECS); } catch (e2) {}
+  return out;
+}
+
+// For the large iPhone widget "Repeat Today": ONE call that reads the orders once and returns today's customers with 2+ orders,
+// each with their history (paid / returned / RTO / not updated), how many orders a loyal customer has, and the fraud records.
+// If the date has no orders yet, the latest day that has orders is used.
+function widgetRepeat_(req) {
+  const rows = ordersForInsights_();
+  let day = /^\d{4}-\d{2}-\d{2}$/.test(String(req.date || '')) ? String(req.date) : '';
+  let latest = '', hasDay = false;
+  rows.forEach(function (v) {
+    const k = dateKeyOf_(v[0]);
+    if (!k) return;
+    if (k > latest) latest = k;
+    if (k === day) hasDay = true;
+  });
+  if (!hasDay && !req.exact) day = latest;   // 'exact' = a date picked on the phone: show that day, even if empty
+  if (!day) return { ok: true, date: '', totalOrders: 0, total: 0, customers: [], frauds: [] };
+  if (!hasDay && req.exact) return { ok: true, date: day, totalOrders: 0, total: 0, customers: [], frauds: [] };
+  const today = dayCustomers_(day, rows);
+  const list = today.customers.filter(function (c) { return c.count >= 2; });
+  const cm = customers_(rows), lmin = Math.max(2, Number(req.loyalMin) || 10);
+  const out = list.slice(0, 12).map(function (c) {
+    const first = (c.orders && c.orders[0]) || {};
+    let hist = null;
+    try {
+      const h = customerHistory_({ orderNo: first.orderNo, pincode: c.pincode, name: c.name, address: c.address }, rows);
+      if (h && h.found) hist = { orders: h.orders, paid: h.paid, returned: h.returned, rto: h.rto, pending: h.pending };
+    } catch (e) { /* the row still shows without history */ }
+    const hit = cm.cust[nameKey_(c.name) + '|' + c.pincode];
+    return { name: c.name, address: c.address, pincode: c.pincode, count: c.count, hist: hist, loyal: hit && hit.n >= lmin ? hit.n : 0 };
+  });
+  let frauds = [];
+  try {
+    const pins = {}; out.forEach(function (c) { pins[String(c.pincode)] = 1; });
+    frauds = fraudList_().frauds.filter(function (f) { return pins[String(f.pincode || '').replace(/\D/g, '')]; });   // the phone only matches the same pincode
+  } catch (fe) { /* no fraud list yet */ }
+  return { ok: true, date: day, totalOrders: today.totalOrders, total: list.length, customers: out, frauds: frauds };
+}
+
+/* ------------------------------------------------------------------- profit */
+/*
+ * The Profit tab of the tool works out each month's profit from Meesho's payment file. The page sends only the results here:
+ *   Profit        one row per month (the monthly table)
+ *   Costs         the unit cost of every SKU for each month, so next month starts from last month's prices
+ *   Profit by SKU one row per SKU per month
+ * Saving a month again replaces that month's rows. Nothing else is touched.
+ */
+const PROFIT_HEAD = ['Month', 'Lines Paid', 'Settlement (Rs)', 'Profit Before Ads (Rs)', 'Ads (Rs)', 'Monthly Profit (Rs)', 'Profit % of Settlement', 'Packing per Packet (Rs)', 'Shipped Lines', 'Shipped Settlement (Rs)', 'Claims Ignored (Count)', 'Claims Ignored (Rs)', 'Saved On'];
+const COSTS_HEAD = ['Month', 'SKU', 'Unit Cost (Rs)'];
+const PROFIT_SKU_HEAD = ['Month', 'SKU', 'Lines', 'Units', 'Settlement (Rs)', 'Profit (Rs)'];
+const PROFIT_CAT_SHEET = 'Profit by Category';
+const PROFIT_CAT_HEAD = ['Month', 'Category', 'Lines', 'Units', 'Settlement (Rs)', 'Profit (Rs)', 'Profit per Unit (Rs)', 'Share of Profit %'];
+const BREAKDOWN_SHEET = 'Profit Breakdown';
+const BREAKDOWN_HEAD = ['Month', 'Step', 'Rule', 'Lines', 'Settlement Counted (Rs)', 'Packing (Rs)', 'Cost (Rs)', 'Profit (Rs)'];
+const LINES_PREFIX = 'Profit Lines ';
+const LINES_HEAD = ['Sub Order No', 'Order Date', 'Payment Date', 'SKU', 'Category', 'Qty', 'Status', 'Line Type', 'Settlement (Rs)', 'Settlement Counted (Rs)', 'Packing (Rs)', 'Cost (Rs)', 'Profit (Rs)', 'How It Was Calculated'];
+const LINES_MAX = 30000;
+
+function profitTab_(name, note, head) {
+  const ss = SpreadsheetApp.getActiveSpreadsheet();
+  let sh = ss.getSheetByName(name);
+  if (sh) return sh;
+  sh = ss.insertSheet(name);
+  sh.getRange(1, 1, 1, 1).setValues([['VAVI COLLECTIONS']]);
+  sh.getRange(2, 1, 1, 1).setValues([[note]]);
+  const h = sh.getRange(FIRST_ROW - 1, 1, 1, head.length);
+  h.setValues([head]);
+  h.setFontWeight('bold').setBackground('#222222').setFontColor('#ffffff');
+  sh.getRange(1, 1, 1, 1).setFontWeight('bold');
+  sh.setFrozenRows(FIRST_ROW - 1);
+  return sh;
+}
+
+function profitRead_(sh, width) {
+  const last = lastRowWithValue_(sh, 1);
+  if (last < FIRST_ROW) return [];
+  return sh.getRange(FIRST_ROW, 1, last - FIRST_ROW + 1, width).getValues().filter(function (v) { return String(v[0]).trim() !== ''; });
+}
+
+function profitWrite_(sh, head, rows) {
+  const max = sh.getMaxRows();
+  if (max >= FIRST_ROW) sh.getRange(FIRST_ROW, 1, max - FIRST_ROW + 1, head.length).clearContent();
+  if (!rows.length) return;
+  if (FIRST_ROW + rows.length - 1 > max) sh.insertRowsAfter(max, FIRST_ROW + rows.length - 1 - max + 20);
+  sh.getRange(FIRST_ROW, 1, rows.length, 2).setNumberFormat('@');
+  sh.getRange(FIRST_ROW, 1, rows.length, head.length).setValues(rows);
+}
+
+function profitGet_() {
+  const ss = SpreadsheetApp.getActiveSpreadsheet();
+  const out = { ok: true, months: [], costs: {} };
+  const p = ss.getSheetByName(PROFIT_SHEET), c = ss.getSheetByName(COSTS_SHEET);
+  if (p) profitRead_(p, PROFIT_HEAD.length).forEach(function (v) {
+    out.months.push({ month: String(v[0]), lines: Number(v[1]) || 0, settlement: Number(v[2]) || 0, lineProfit: Number(v[3]) || 0, ads: Number(v[4]) || 0, profit: Number(v[5]) || 0,
+      profitPct: v[6] === '' ? null : Number(v[6]), packing: Number(v[7]) || 0, shippedLines: Number(v[8]) || 0, shippedSettlement: Number(v[9]) || 0, claimsCount: Number(v[10]) || 0, claimsAmount: Number(v[11]) || 0, savedOn: String(v[12] || '') });
+  });
+  out.months.sort(function (a, b) { return a.month < b.month ? -1 : a.month > b.month ? 1 : 0; });
+  out.categories = {};
+  const pc = ss.getSheetByName(PROFIT_CAT_SHEET);
+  if (pc) profitRead_(pc, PROFIT_CAT_HEAD.length).forEach(function (v) {
+    (out.categories[String(v[0])] = out.categories[String(v[0])] || []).push({ category: String(v[1]), lines: Number(v[2]) || 0, units: Number(v[3]) || 0, settlement: Number(v[4]) || 0, profit: Number(v[5]) || 0, perUnit: Number(v[6]) || 0, share: v[7] === '' ? null : Number(v[7]) });
+  });
+  out.breakdown = {};
+  const pb = ss.getSheetByName(BREAKDOWN_SHEET);
+  if (pb) profitRead_(pb, BREAKDOWN_HEAD.length).forEach(function (v) {
+    (out.breakdown[String(v[0])] = out.breakdown[String(v[0])] || []).push({ step: String(v[1]), rule: String(v[2]), lines: Number(v[3]) || 0, counted: Number(v[4]) || 0, packing: Number(v[5]) || 0, cost: Number(v[6]) || 0, profit: Number(v[7]) || 0 });
+  });
+  if (c) profitRead_(c, COSTS_HEAD.length).forEach(function (v) {
+    const m = String(v[0]), sku = String(v[1]).trim(), cost = Number(v[2]);
+    if (!sku || !isFinite(cost)) return;
+    (out.costs[m] = out.costs[m] || {})[sku] = cost;
+  });
+  return out;
+}
+
+function profitSave_(req) {
+  const month = String(req.month || '');
+  if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(month)) throw new Error('The month must look like 2026-09.');
+  const num = function (x, what) { const n = Number(x); if (x === '' || x === null || !isFinite(n)) throw new Error('A number is needed for ' + what + '.'); return n; };
+  const packing = num(req.packing, 'packing');
+  if (packing < 0) throw new Error('Packing cannot be negative.');
+  const costs = req.costs || {};
+  const skus = Object.keys(costs);
+  if (!skus.length) throw new Error('No SKU costs were sent.');
+  const costRows = skus.map(function (k) {
+    const c = num(costs[k], 'the cost of ' + k);
+    if (c < 0) throw new Error('The cost of ' + k + ' cannot be negative.');
+    return [month, String(k).trim(), c];
+  });
+  const s = req.summary || {};
+  const pct = s.profitPct === null || s.profitPct === undefined || s.profitPct === '' ? '' : num(s.profitPct, 'the profit percent');
+  const saved = Utilities.formatDate(new Date(), tz_(), 'yyyy-MM-dd HH:mm');
+  const sumRow = [month, num(s.lines, 'lines'), num(s.settlement, 'settlement'), num(s.lineProfit, 'profit before ads'), num(s.ads, 'ads'), num(s.profit, 'profit'), pct, packing,
+    num(s.shippedLines || 0, 'shipped lines'), num(s.shippedSettlement || 0, 'shipped settlement'), num(s.claimsCount || 0, 'claims'), num(s.claimsAmount || 0, 'claims amount'), saved];
+  const skuRows = (req.bySku || []).map(function (r) {
+    return [month, String(r.sku || '').trim(), num(r.lines, 'lines'), num(r.units, 'units'), num(r.settlement, 'settlement'), num(r.profit, 'profit')];
+  });
+
+  function replaceMonth(name, note, head, mine, sortFn) {
+    const sh = profitTab_(name, note, head);
+    const keep = profitRead_(sh, head.length).filter(function (v) { return String(v[0]) !== month; });
+    const all = keep.concat(mine).sort(sortFn);
+    profitWrite_(sh, head, all);
+  }
+  replaceMonth(PROFIT_SHEET, 'Monthly profit from the Meesho payment file. Saved by the tool (Profit tab). Saving a month again replaces its row.', PROFIT_HEAD, [sumRow], profitSortFor_(PROFIT_SHEET));
+  replaceMonth(COSTS_SHEET, 'Unit cost of each SKU for each month, including GST. Saved by the tool (Profit tab).', COSTS_HEAD, costRows, profitSortFor_(COSTS_SHEET));
+  replaceMonth(PROFIT_SKU_SHEET, 'Profit of each SKU for each month. Saved by the tool (Profit tab).', PROFIT_SKU_HEAD, skuRows, profitSortFor_(PROFIT_SKU_SHEET));
+  if (Array.isArray(req.byCategory) && req.byCategory.length) {
+    const cr = req.byCategory.map(function (v) {
+      if (!Array.isArray(v) || v.length !== PROFIT_CAT_HEAD.length) throw new Error('The category rows are not in the expected shape.');
+      return [month, String(v[1]).trim(), num(v[2], 'lines'), num(v[3], 'units'), num(v[4], 'settlement'), num(v[5], 'profit'), num(v[6], 'profit per unit'), v[7] === '' || v[7] === null ? '' : num(v[7], 'share')];
+    });
+    replaceMonth(PROFIT_CAT_SHEET, 'Profit of each category for each month, best first (before ads). Saved by the tool (Profit tab).', PROFIT_CAT_HEAD, cr, profitSortFor_(PROFIT_CAT_SHEET));
+  }
+  // the step-by-step working: one table for all months, and every line of this month on its own tab
+  let detail = 0;
+  if (Array.isArray(req.breakdown) && req.breakdown.length) {
+    const bd = req.breakdown.map(function (v) {
+      if (!Array.isArray(v) || v.length !== BREAKDOWN_HEAD.length) throw new Error('The breakdown rows are not in the expected shape.');
+      return [month, String(v[1]), String(v[2]), num(v[3], 'lines'), num(v[4], 'settlement counted'), num(v[5], 'packing'), num(v[6], 'cost'), num(v[7], 'profit')];
+    });
+    replaceMonth(BREAKDOWN_SHEET, 'How each month was calculated, step by step. Saved by the tool (Profit tab). Saving a month again replaces its rows.', BREAKDOWN_HEAD, bd, profitSortFor_(BREAKDOWN_SHEET));
+  }
+  if (Array.isArray(req.lines) && req.lines.length) {
+    if (req.lines.length > LINES_MAX) throw new Error('Too many lines to save (' + req.lines.length + ').');
+    const ln = req.lines.map(function (v) {
+      if (!Array.isArray(v) || v.length !== LINES_HEAD.length) throw new Error('The line rows are not in the expected shape.');
+      return [String(v[0]), String(v[1]), String(v[2]), String(v[3]), String(v[4]), num(v[5], 'quantity'), String(v[6]), String(v[7]), num(v[8], 'settlement'), num(v[9], 'settlement counted'), num(v[10], 'packing'), num(v[11], 'cost'), num(v[12], 'profit'), String(v[13])];
+    });
+    const lsh = profitTab_(LINES_PREFIX + month, 'Every line Meesho paid in ' + month + ', with how its profit was worked out. Saved by the tool (Profit tab). Saving the month again replaces this tab.', LINES_HEAD);
+    profitWrite_(lsh, LINES_HEAD, ln);
+    detail = ln.length;
+  }
+  try { orderLinesTabs_(); } catch (e) { /* tab order is cosmetic */ }
+  SpreadsheetApp.flush();
+  queueRepeatTab_();
+  queueJob_('vizJob', function () { try { writeVizTab_(); } catch (e) { /* a bonus record */ } try { syncHighReturns_(); } catch (e2) { /* a bonus record */ } });   // Vizianagaram tab statuses follow the saved month, in the background
+  return { ok: true, month: month, skus: costRows.length, savedOn: saved, detailLines: detail };
+}
+
+/* ------------------------------------------------- newest first (every tab shows the latest on top) */
+
+// months newest first; inside a month the old order of the tab is kept (SKU tabs: best profit first)
+function profitSortFor_(name) {
+  const monthDesc = function (a, b) { return a[0] < b[0] ? 1 : a[0] > b[0] ? -1 : 0; };
+  if (name === COSTS_SHEET) return function (a, b) { return monthDesc(a, b) || (String(a[1]).toLowerCase() < String(b[1]).toLowerCase() ? -1 : String(a[1]).toLowerCase() > String(b[1]).toLowerCase() ? 1 : 0); };
+  if (name === PROFIT_SKU_SHEET || name === PROFIT_CAT_SHEET) return function (a, b) { return monthDesc(a, b) || (b[5] - a[5]); };
+  return monthDesc;
+}
+
+// puts Orders in date order, newest day first. Nothing else changes: every cell keeps its value and format.
+function tidyOrders_() {
+  const sh = SpreadsheetApp.getActiveSpreadsheet().getSheetByName(ORDERS_SHEET);
+  if (!sh) return 0;
+  const last = lastRowWithValue_(sh, 1);
+  if (last < FIRST_ROW) return 0;
+  const n = last - FIRST_ROW + 1;
+  const keys = sh.getRange(FIRST_ROW, 1, n, 1).getValues().map(function (v) { return dateKeyOf_(v[0]) || ''; });
+  let ordered = true;
+  for (let i = 1; i < n && ordered; i++) if (keys[i] > keys[i - 1]) ordered = false;
+  if (ordered) return 0;
+  const width = ORDER_COLS;
+  const vals = sh.getRange(FIRST_ROW, 1, n, width).getValues();
+  const idx = vals.map(function (_, i) { return i; });
+  idx.sort(function (a, b) { return keys[a] < keys[b] ? 1 : keys[a] > keys[b] ? -1 : a - b; });   // newest day first; inside a day the old order stays
+  const out = idx.map(function (i) { return vals[i]; });
+  sh.getRange(FIRST_ROW, 1, n, width).setValues(out);
+  try {   // the filter must cover every column, or a sort from the filter menu would tear the rows apart
+    const f = sh.getFilter();
+    if (f && f.getRange().getNumColumns() < width) { f.remove(); sh.getRange(HEAD_ROW, 1, Math.max(sh.getMaxRows() - HEAD_ROW + 1, n + 1), width).createFilter(); }
+  } catch (e) { /* cosmetic */ }
+  SpreadsheetApp.flush();
+  return n;
+}
+
+function tidyProfitTabs_() {
+  const ss = SpreadsheetApp.getActiveSpreadsheet();
+  [[PROFIT_SHEET, PROFIT_HEAD], [COSTS_SHEET, COSTS_HEAD], [PROFIT_SKU_SHEET, PROFIT_SKU_HEAD], [PROFIT_CAT_SHEET, PROFIT_CAT_HEAD], [BREAKDOWN_SHEET, BREAKDOWN_HEAD]].forEach(function (p) {
+    const sh = ss.getSheetByName(p[0]);
+    if (!sh) return;
+    const rows = profitRead_(sh, p[1].length);
+    const sorted = rows.slice().sort(profitSortFor_(p[0]));
+    if (sorted.some(function (r, i) { return r !== rows[i]; })) profitWrite_(sh, p[1], sorted);
+  });
+}
+
+function tidyFraud_() {
+  const sh = SpreadsheetApp.getActiveSpreadsheet().getSheetByName(FRAUD_SHEET);
+  if (!sh) return;
+  const rows = readFraudRows_(sh);
+  if (rows.length < 2) return;
+  const t = function (v) { return v && typeof v.getTime === 'function' ? v.getTime() : 0; };
+  const idx = rows.map(function (_, i) { return i; });
+  idx.sort(function (a, b) { return t(rows[b][0]) - t(rows[a][0]) || a - b; });
+  if (!idx.some(function (v, i) { return v !== i; })) return;
+  sh.getRange(FIRST_ROW, 1, rows.length, FRAUD_HEAD.length).setValues(idx.map(function (i) { return rows[i]; }));
+}
+
+// "Profit Lines yyyy-mm" tabs sit together after "Profit Breakdown", newest month first
+function orderLinesTabs_() {
+  const ss = SpreadsheetApp.getActiveSpreadsheet();
+  const names = ss.getSheets().map(function (x) { return x.getName(); });
+  const lines = names.filter(function (n) { return n.indexOf(LINES_PREFIX) === 0; }).sort().reverse();
+  if (!lines.length) return;
+  const rest = names.filter(function (n) { return n.indexOf(LINES_PREFIX) !== 0; });
+  let at = rest.indexOf(BREAKDOWN_SHEET);
+  if (at < 0) at = rest.length - 1;
+  const want = rest.slice(0, at + 1).concat(lines, rest.slice(at + 1));
+  want.forEach(function (n, i) {
+    if (ss.getSheets()[i].getName() !== n) { ss.setActiveSheet(ss.getSheetByName(n)); ss.moveActiveSheet(i + 1); }
+  });
+}
+
+// "Vizianagaram Orders" tab: every order shipped to a Vizianagaram customer (address contains the word), with its payment status.
+// Rows are only ever added or updated, never removed, so the record stays complete even after old orders move to the archive.
+// ---- Ad analysis. Meesho marks ad orders in the payment file ("Order source" = Ad order). Reading a payment file saves every
+// order line (tab "Ad Lines") and every ad deduction (tab "Ad Spend"). The analysis puts ads and orders in the SAME month:
+// an order counts in the month it was placed, ad cost counts in the month the ads ran. Saving a file again replaces, never doubles.
+const AD_LINES_SHEET = 'Ad Lines', AD_LINES_HEAD = ['Sub Order No', 'Order Date', 'SKU', 'Status', 'Settlement (Rs)', 'Ad Order', 'Payment Date', 'Saved On', 'Sale (Rs)', 'Affiliate Fee (Rs)'];
+const AD_SPEND_SHEET = 'Ad Spend', AD_SPEND_HEAD = ['Ad Date', 'Deducted On', 'Campaign', 'Ad Cost incl GST (Rs)', 'Saved On'];
+const AD_MAX_LINES = 20000;
+function adDay_(x) {
+  if (x == null || x === '') return '';
+  if (typeof x === 'string') { const m = x.match(/^(\d{4}-\d{2}-\d{2})/); if (m) return m[1]; }
+  return dateKeyOf_(x) || '';
+}
+function adSave_(req) {
+  const saved = Utilities.formatDate(new Date(), tz_(), 'yyyy-MM-dd HH:mm');
+  const lines = Array.isArray(req.lines) ? req.lines : [], spend = Array.isArray(req.spend) ? req.spend : [];
+  if (lines.length > AD_MAX_LINES) throw new Error('Too many lines in one go (' + lines.length + ').');
+  let nl = 0, ns = 0;
+  if (lines.length) {
+    const sh = profitTab_(AD_LINES_SHEET, 'Every order line of the Meesho payment files you read, with its ad flag. Saved by the tool. Reading a file again replaces the same orders.', AD_LINES_HEAD);
+    [9, 10].forEach(function (cn) { try { const hc = sh.getRange(FIRST_ROW - 1, cn); if (!String(hc.getValue() || '').trim()) hc.setValue(AD_LINES_HEAD[cn - 1]).setFontWeight('bold').setBackground('#222222').setFontColor('#ffffff'); } catch (e) {} });   // older tabs get the new titles
+    const have = profitRead_(sh, AD_LINES_HEAD.length), idx = {};
+    have.forEach(function (v, i) { idx[String(v[0]).trim()] = i; });
+    lines.forEach(function (l) {
+      const no = String(l[0] == null ? '' : l[0]).trim(); if (!no) return;
+      const row = [no, adDay_(l[1]), String(l[2] == null ? '' : l[2]).trim(), String(l[3] == null ? '' : l[3]).trim(), Number(l[4]) || 0, l[5] ? 'Ad order' : '', adDay_(l[6]), saved, l.length > 7 ? Number(l[7]) || 0 : '', l.length > 8 ? Number(l[8]) || 0 : ''];   // sale and the affiliate (influencer) fee Meesho took at settlement
+      if (idx[no] === undefined) { idx[no] = have.length; have.push(row); nl++; }
+      else if (adDay_(have[idx[no]][6]) <= row[6]) { have[idx[no]] = row; nl++; }   // an older file never undoes a newer payment
+    });
+    profitWrite_(sh, AD_LINES_HEAD, have);
+  }
+  if (spend.length) {
+    const sh = profitTab_(AD_SPEND_SHEET, 'Every ad deduction of the Meesho payment files you read (Ads Cost sheet), with GST. Saved by the tool.', AD_SPEND_HEAD);
+    const have = profitRead_(sh, AD_SPEND_HEAD.length), idx = {};
+    const key = function (d, dd, c) { return adDay_(d) + '|' + adDay_(dd) + '|' + String(c == null ? '' : c).trim(); };
+    have.forEach(function (v, i) { idx[key(v[0], v[1], v[2])] = i; });
+    spend.forEach(function (a) {
+      const k = key(a[0], a[1], a[2]); if (!adDay_(a[0])) return;
+      const row = [adDay_(a[0]), adDay_(a[1]), String(a[2] == null ? '' : a[2]).trim(), Number(a[3]) || 0, saved];
+      if (idx[k] === undefined) { idx[k] = have.length; have.push(row); } else have[idx[k]] = row;
+      ns++;
+    });
+    profitWrite_(sh, AD_SPEND_HEAD, have);
+  }
+  return { lines: nl, spend: ns };
+}
+function adOutcome_(status) {
+  const s = String(status || '').toLowerCase();
+  if (s.indexOf('deliver') === 0) return 'd';
+  if (s.indexOf('rto') === 0 || s.indexOf('return') === 0) return 'r';
+  if (s.indexOf('cancel') === 0) return 'c';
+  return 'p';   // blank, shipped, lost: not settled yet
+}
+function adGet_() {
+  const ss = SpreadsheetApp.getActiveSpreadsheet();
+  const sl = ss.getSheetByName(AD_LINES_SHEET), sp = ss.getSheetByName(AD_SPEND_SHEET), si = ss.getSheetByName(INFO_SHEET);
+  const lines = sl ? profitRead_(sl, AD_LINES_HEAD.length) : [], spend = sp ? profitRead_(sp, AD_SPEND_HEAD.length) : [], info = si ? profitRead_(si, INFO_HEAD.length) : [];
+  const profit = {};
+  ss.getSheets().forEach(function (sh) {
+    if (sh.getName().indexOf(LINES_PREFIX) !== 0) return;
+    profitRead_(sh, LINES_HEAD.length).forEach(function (v) { const no = String(v[0]).trim(); if (no) profit[no] = (profit[no] || 0) + (Number(v[12]) || 0); });
+  });
+  const pay = {};
+  lines.forEach(function (v) { const no = String(v[0]).trim(); if (no) pay[no] = { od: adDay_(v[1]), sku: String(v[2] || '').trim(), o: adOutcome_(v[3]), settle: Number(v[4]) || 0, ad: String(v[5]).trim() !== '' }; });
+  // a month uses the whole Orders file (all orders, cancelled ones too) once that file was read with the ad flag; otherwise only the payment lines
+  const flagged = {};
+  info.forEach(function (v) { const od = adDay_(v[1]); if (od && String(v[6]).trim()) flagged[od.slice(0, 7)] = 1; });
+  const infoOutcome = function (st) { st = String(st || '').toUpperCase(); if (st === 'DELIVERED') return 'd'; if (st.indexOf('RTO') === 0) return 'r'; if (st === 'CANCELLED') return 'c'; return 'p'; };
+  const recs = {};
+  info.forEach(function (v) {
+    const no = String(v[0]).trim(), od = adDay_(v[1]); if (!no || !od) return;
+    const m = od.slice(0, 7); if (!flagged[m]) return;
+    const p = pay[no], io = infoOutcome(v[4]);
+    recs[no] = { m: m, ad: String(v[6]).trim() === 'Ad order', o: io === 'c' ? 'c' : (p ? p.o : io), sku: String(v[2] || '').trim() || (p ? p.sku : ''), od: od, st: String(v[4] || '').trim().toUpperCase() };
+  });
+  Object.keys(pay).forEach(function (no) { if (recs[no] || !pay[no].od) return; recs[no] = { m: pay[no].od.slice(0, 7), ad: pay[no].ad, o: pay[no].o, sku: pay[no].sku, od: pay[no].od }; });
+  const M = {};
+  const get = function (m) { return M[m] || (M[m] = { month: m, spend: 0, ads: 0, ad: { n: 0, d: 0, r: 0, c: 0, p: 0, settle: 0, profit: 0, profitN: 0 }, org: { n: 0, d: 0, r: 0, c: 0, p: 0 }, sku: {}, uns: [], pl: 0 }); };
+  let through = '';
+  Object.keys(recs).forEach(function (no) {
+    const x = recs[no]; if (x.od > through) through = x.od;
+    const g = get(x.m), t = x.ad ? g.ad : g.org; t.n++; t[x.o]++;
+    if (pay[no]) g.pl++;
+    if (x.ad && x.o !== 'c' && x.st && !pay[no]) g.uns.push({ no: no, od: x.od, sku: x.sku, st: x.st });   // placed, not cancelled, no payment line yet
+    if (x.ad) {
+      if (pay[no]) t.settle += pay[no].settle;
+      if (profit[no] !== undefined) { t.profit += profit[no]; t.profitN++; }
+      if (x.o !== 'c') { const k = x.sku || '(no SKU)', s = g.sku[k] || (g.sku[k] = { sku: k, n: 0, d: 0, r: 0 }); s.n++; if (x.o === 'd') s.d++; if (x.o === 'r') s.r++; }
+    }
+  });
+  spend.forEach(function (v) { const d = adDay_(v[0]); if (!d) return; const g = get(d.slice(0, 7)); g.spend += Number(v[3]) || 0; g.ads++; });
+  const r2 = function (x) { return Math.round(x * 100) / 100; };
+  const months = Object.keys(M).sort().reverse().map(function (k) {
+    const g = M[k], a = g.ad, o = g.org, full = !!flagged[k];
+    const aClosed = a.d + a.r, oClosed = o.d + o.r, cov = Math.min(a.profitN, aClosed);
+    return {
+      month: k, basis: full ? 'orders' : 'payments', spend: r2(g.spend), spendRows: g.ads, payLines: g.pl,
+      unsettled: full ? g.uns.length : null, unsettledList: full ? g.uns.sort(function (x, y) { return x.od < y.od ? -1 : x.od > y.od ? 1 : 0; }).slice(0, 150) : [],
+      totalOrders: a.n + o.n, adOrders: a.n, adCancelled: a.c, otherOrders: o.n,
+      adShare: a.n + o.n ? a.n / (a.n + o.n) : null,
+      adCancelPct: full && a.n ? a.c / a.n * 100 : null, otherCancelPct: full && o.n ? o.c / o.n * 100 : null,
+      delivered: a.d, returned: a.r, pending: a.p, settle: r2(a.settle),
+      profitAfter: a.profitN ? r2(a.profit - g.spend) : null, profitCovered: cov, profitOf: aClosed,
+      adReturnPct: aClosed ? a.r / aClosed * 100 : null, otherReturnPct: oClosed ? o.r / oClosed * 100 : null,
+      skus: Object.keys(g.sku).map(function (s) { return g.sku[s]; }).sort(function (x, y) { return y.n - x.n; }).slice(0, 10)
+    };
+  });
+  let payThrough = '';
+  lines.forEach(function (v) { const d = adDay_(v[6]); if (d > payThrough) payThrough = d; });
+  // influencer (affiliate) fees: Meesho takes them from the settlement, so they are grouped by PAYMENT month
+  const F = {};
+  lines.forEach(function (v) {
+    const pd = adDay_(v[6]); if (!pd) return;
+    const k = pd.slice(0, 7), g = F[k] || (F[k] = { month: k, known: false, paid: 0, n: 0, fee: 0, sale: 0, settle: 0, ret: 0, ad: 0, sku: {} });
+    g.paid++;
+    if (v[9] !== '' && v[9] != null) g.known = true;
+    const fee = Number(v[9]) || 0; if (fee <= 0) return;
+    g.n++; g.fee += fee; g.sale += Number(v[8]) || 0; g.settle += Number(v[4]) || 0;
+    if (adOutcome_(v[3]) === 'r') g.ret++;
+    if (String(v[5]).trim() !== '') g.ad++;
+    const sk = String(v[2] || '').trim() || '(no SKU)', s = g.sku[sk] || (g.sku[sk] = { sku: sk, n: 0, fee: 0 }); s.n++; s.fee += fee;
+  });
+  const influencer = Object.keys(F).sort().reverse().map(function (k) {
+    const g = F[k];
+    return { month: k, known: g.known, paidLines: g.paid, orders: g.n, fee: r2(g.fee), avgFee: g.n ? r2(g.fee / g.n) : 0, feePct: g.sale > 0 ? g.fee / g.sale * 100 : null, share: g.paid ? g.n / g.paid : null, settled: r2(g.settle), returned: g.ret, alsoAd: g.ad,
+      skus: Object.keys(g.sku).map(function (s) { return { sku: g.sku[s].sku, n: g.sku[s].n, fee: r2(g.sku[s].fee) }; }).sort(function (x, y) { return y.fee - x.fee; }).slice(0, 10) };
+  });
+  return { months: months, influencer: influencer, through: through, payThrough: payThrough, savedLines: lines.length, at: Utilities.formatDate(new Date(), tz_(), 'yyyy-MM-dd HH:mm') };
+}
+
+const VIZ_SHEET = 'Vizianagaram Orders';
+const VIZ_HEAD = ['Date', 'Order No.', 'Customer Name', 'Address', 'Pincode', 'Courier', 'AWB', 'SKU', 'Category', 'Qty', 'Payment', 'Order Value (Rs)', 'Payment Status'];
+const ST_WORDS = { paid: 'Paid', shipped: 'Shipped, paid', rto: 'RTO', returned: 'Returned', cancelled: 'Cancelled', pending: 'Not updated yet' };
+function writeVizTab_() {
+  const ss = SpreadsheetApp.getActiveSpreadsheet();
+  const osh = ss.getSheetByName(ORDERS_SHEET);
+  if (!osh) return 0;
+  const found = readOrders_(osh, lastRowWithValue_(osh, 1)).filter(function (v) { return /vizianagaram/i.test(String(v[12] || '')) && String(v[3] || '').trim(); });
+  let sh = ss.getSheetByName(VIZ_SHEET);
+  const have = {};
+  if (sh) {
+    const last = lastRowWithValue_(sh, 2);
+    if (last >= FIRST_ROW) sh.getRange(FIRST_ROW, 1, last - FIRST_ROW + 1, VIZ_HEAD.length).getValues().forEach(function (v) { const k = String(v[1]).trim(); if (k) have[k] = v; });
+  }
+  if (!found.length && !Object.keys(have).length) return 0;     // nothing to record yet: do not create an empty tab
+  let sm = { map: {} };
+  try { sm = statusMap_(); } catch (e) { /* statuses keep their last value */ }
+  found.forEach(function (v) {
+    const no = String(v[3]).trim();
+    const prev = have[no];
+    have[no] = [dateKeyOf_(v[0]) || '', no, String(v[11] || '').trim(), String(v[12] || '').trim(), String(v[9] || ''), String(v[1] || ''), String(v[2] || ''), String(v[4] || ''), String(v[5] || ''), Number(v[6]) || 1, String(v[7] || ''), Number(v[8]) || 0, prev ? prev[12] : ST_WORDS.pending];
+  });
+  const rows = Object.keys(have).map(function (k) {
+    const r = have[k].slice(), hit = sm.map[k];
+    if (hit) r[12] = ST_WORDS[hit.st] || r[12];
+    return r;
+  }).sort(function (a, b) { return a[0] < b[0] ? 1 : a[0] > b[0] ? -1 : (a[1] < b[1] ? -1 : 1); });
+  if (!sh) {
+    sh = ss.insertSheet(VIZ_SHEET);
+    sh.getRange(1, 1, 1, 1).setValues([['VAVI COLLECTIONS']]).setFontWeight('bold');
+    const h = sh.getRange(FIRST_ROW - 1, 1, 1, VIZ_HEAD.length);
+    h.setValues([VIZ_HEAD]); h.setFontWeight('bold').setBackground('#222222').setFontColor('#ffffff');
+    sh.setFrozenRows(FIRST_ROW - 1);
+  }
+  sh.getRange(2, 1, 1, 1).setValues([['Every order shipped to a Vizianagaram customer, newest first. Added and updated by the tool after each Send to Sheet and each saved payment month; rows are never removed. Do not type here.']]);
+  const max = sh.getMaxRows();
+  if (max >= FIRST_ROW) sh.getRange(FIRST_ROW, 1, max - FIRST_ROW + 1, VIZ_HEAD.length).clearContent();
+  if (rows.length) {
+    if (FIRST_ROW + rows.length - 1 > max) sh.insertRowsAfter(max, FIRST_ROW + rows.length - 1 - max + 20);
+    sh.getRange(FIRST_ROW, 1, rows.length, 2).setNumberFormat('@');
+    sh.getRange(FIRST_ROW, 4, rows.length, 4).setNumberFormat('@');
+    sh.getRange(FIRST_ROW, 1, rows.length, VIZ_HEAD.length).setValues(rows);
+  }
+  SpreadsheetApp.flush();
+  return rows.length;
+}
+function bgExtras_() { tidyAll_(); try { writeVizTab_(); } catch (e) { /* the record is a bonus: never stop the job */ } try { syncHighReturns_(); } catch (e2) { /* a bonus record too */ } try { widgetSnapshot_(); } catch (e3) { /* the widget computes it itself */ } }
+
+function tidyAll_() {
+  [tidyOrders_, tidyProfitTabs_, tidyFraud_, orderLinesTabs_].forEach(function (f) { try { f(); } catch (e) { /* one tab must never stop the rest */ } });
+}
+function tidySheets() {                              // run by hand any time
+  const lock = LockService.getScriptLock();
+  lock.waitLock(30000);
+  try { bgExtras_(); } finally { lock.releaseLock(); }
+}
+
+
+/* ------------------------------------------------------------ fraud database */
+
+const FRAUD_HEAD = ['Date Reported', 'Order No.', 'Customer Name', 'Address', 'Pincode', 'Courier', 'SKU', 'Payment', 'Order Value (Rs)', 'Reason', 'Type', 'Returned', 'Orders', 'Return %'];
+const HR_TYPE = 'High returns', FRAUD_NOTE = 'Fraud and high-return customers. Type "Fraud" (or blank) = reported by you. Type "High returns" = added and refreshed by the tool from your saved payment months (lines of this type are rewritten automatically, so do not edit them). The tool checks every new label against this list.';
+
+function fraudSheet_() {
+  const ss = SpreadsheetApp.getActiveSpreadsheet();
+  let sh = ss.getSheetByName(FRAUD_SHEET);
+  if (sh) return sh;
+  sh = ss.insertSheet(FRAUD_SHEET);
+  sh.getRange(1, 1, 1, 1).setValues([['VAVI COLLECTIONS']]);
+  sh.getRange(2, 1, 1, 1).setValues([[FRAUD_NOTE]]);
+  const head = sh.getRange(FIRST_ROW - 1, 1, 1, FRAUD_HEAD.length);
+  head.setValues([FRAUD_HEAD]);
+  head.setFontWeight('bold').setBackground('#222222').setFontColor('#ffffff');
+  sh.getRange(1, 1, 1, 1).setFontWeight('bold');
+  sh.setFrozenRows(FIRST_ROW - 1);
+  return sh;
+}
+
+function ensureFraudHead_(sh) {                       // an older Fraud tab gets the new columns without touching its rows
+  const h = sh.getRange(FIRST_ROW - 1, 1, 1, FRAUD_HEAD.length), cur = h.getValues()[0];
+  if (cur.some(function (x, i) { return String(x) !== FRAUD_HEAD[i]; })) { h.setValues([FRAUD_HEAD]); h.setFontWeight('bold').setBackground('#222222').setFontColor('#ffffff'); }
+  sh.getRange(2, 1, 1, 1).setValues([[FRAUD_NOTE]]);
+}
+
+function readFraudRows_(sh) {
+  const last = lastRowWithValue_(sh, 2);
+  if (last < FIRST_ROW) return [];
+  return sh.getRange(FIRST_ROW, 1, last - FIRST_ROW + 1, FRAUD_HEAD.length).getValues();
+}
+
+function fraudObj_(v) {
+  return {
+    date: v[0] && typeof v[0] === 'object' && typeof v[0].getTime === 'function' ? Utilities.formatDate(v[0], tz_(), 'yyyy-MM-dd') : String(v[0] || ''),
+    orderNo: String(v[1] || ''), name: String(v[2] || ''), address: String(v[3] || ''), pincode: String(v[4] || ''),
+    courier: String(v[5] || ''), sku: String(v[6] || ''), payment: String(v[7] || ''), amount: Number(v[8]) || 0, reason: String(v[9] || ''),
+    type: String(v[10] || '') === HR_TYPE ? 'returns' : 'fraud', returned: Number(v[11]) || 0, orders: Number(v[12]) || 0, pct: Number(v[13]) || 0
+  };
+}
+
+// the customer details of one order, found by its order number (with or without the _1 suffix)
+function fraudLookup_(orderNo) {
+  const q = String(orderNo == null ? '' : orderNo).replace(/\s+/g, '');
+  if (!q) throw new Error('Enter an order ID.');
+  const sh = SpreadsheetApp.getActiveSpreadsheet().getSheetByName(ORDERS_SHEET);
+  if (!sh) throw new Error('Sheet "' + ORDERS_SHEET + '" not found.');
+  const rows = readOrders_(sh, lastRowWithValue_(sh, 1));
+  const hits = rows.filter(function (v) {
+    const o = String(v[3] || '').trim();
+    return o === q || (q.indexOf('_') < 0 && o.indexOf(q + '_') === 0);
+  });
+  const fs = SpreadsheetApp.getActiveSpreadsheet().getSheetByName(FRAUD_SHEET);
+  const reported = fs ? readFraudRows_(fs).filter(function (v) { return String(v[10] || '') !== HR_TYPE; }).map(function (v) { return String(v[1] || ''); }) : [];
+  if (!hits.length) return { ok: true, found: false };
+  const v = hits[0];
+  const order = {
+    orderNo: String(v[3]), courier: String(v[1] || ''), awb: String(v[2] || ''), sku: String(v[4] || ''), category: String(v[5] || ''),
+    qty: Number(v[6]) || 1, payment: String(v[7] || ''), amount: Number(v[8]) || 0, pincode: String(v[9] || ''),
+    name: String(v[11] || ''), address: String(v[12] || '')
+  };
+  return { ok: true, found: true, matches: hits.length, hasDetails: !!(order.name || order.address), alreadyReported: reported.indexOf(order.orderNo) >= 0, order: order };
+}
+
+function fraudList_() {
+  const sh = SpreadsheetApp.getActiveSpreadsheet().getSheetByName(FRAUD_SHEET);
+  const frauds = sh ? readFraudRows_(sh).map(fraudObj_).filter(function (f) { return f.name || f.address; }) : [];
+  return { ok: true, frauds: frauds };
+}
+
+function fraudAdd_(rec) {
+  const orderNo = String(rec.orderNo || '').trim();
+  const reason = String(rec.reason || '').trim();
+  if (!orderNo) throw new Error('The order ID is missing.');
+  if (!reason) throw new Error('A reason is required before adding to the fraud list.');
+  if (!String(rec.name || '').trim() && !String(rec.address || '').trim()) throw new Error('This order has no customer details to save.');
+  const sh = fraudSheet_();
+  ensureFraudHead_(sh);
+  const existing = readFraudRows_(sh).filter(function (v) { return String(v[10] || '') !== HR_TYPE; }).map(function (v) { return String(v[1] || ''); });
+  if (existing.indexOf(orderNo) >= 0) return { ok: true, added: false, duplicate: true };
+  const zone = tz_();
+  const today = Utilities.parseDate(Utilities.formatDate(new Date(), zone, 'yyyy-MM-dd') + ' 12:00:00', zone, 'yyyy-MM-dd HH:mm:ss');
+  const row = sh.getMaxRows() >= FIRST_ROW ? lastRowWithValue_(sh, 2) + 1 : FIRST_ROW;
+  if (row > sh.getMaxRows()) sh.insertRowsAfter(sh.getMaxRows(), 50);
+  const pin = String(rec.pincode || '').trim();
+  sh.getRange(row, 2, 1, 4).setNumberFormat('@');
+  sh.getRange(row, 10, 1, 1).setNumberFormat('@');
+  sh.getRange(row, 1, 1, 1).setNumberFormat('dd-mm-yyyy');
+  sh.getRange(row, 1, 1, FRAUD_HEAD.length).setValues([[
+    today, orderNo, String(rec.name || ''), String(rec.address || ''), pin, String(rec.courier || ''),
+    String(rec.sku || ''), String(rec.payment || ''), Number(rec.amount) || 0, reason, 'Fraud', '', '', ''
+  ]]);
+  try { tidyFraud_(); } catch (e) { /* newest first is cosmetic */ }
+  return { ok: true, added: true };
+}
+
+/* ------------------------------------------------------------------ backups */
+/*
+ * Monthly backup. Run setupBackups ONCE from the editor. After that, on the 1st of every month at about
+ * 2 am, a full copy of this spreadsheet is saved in the Drive folder "Meesho Master Backup".
+ * The copy made on 1 January is named YEAR-END for the year that just finished, so each year leaves
+ * one clearly labelled archive. Backups are never deleted automatically.
+ */
+const BACKUP_FOLDER = 'Meesho Master Backup';
+
+function backupFolder_() {
+  const it = DriveApp.getFoldersByName(BACKUP_FOLDER);
+  return it.hasNext() ? it.next() : DriveApp.createFolder(BACKUP_FOLDER);
+}
+
+function backupName_(now, zone) {
+  const ymd = Utilities.formatDate(now, zone, 'yyyy-MM-dd');
+  const p = ymd.split('-');
+  if (p[1] === '01' && p[2] === '01') return 'Meesho_Master YEAR-END ' + (Number(p[0]) - 1) + ' (backup ' + ymd + ')';
+  return 'Meesho_Master backup ' + ymd;
+}
+
+function lastBackup_() {
+  try {
+    const v = PropertiesService.getScriptProperties().getProperty('lastBackup');
+    return v ? JSON.parse(v) : null;
+  } catch (err) { return null; }
+}
+
+function backupNow_(now) {
+  const ss = SpreadsheetApp.getActiveSpreadsheet();
+  const folder = backupFolder_();
+  const name = backupName_(now, tz_());
+  if (folder.getFilesByName(name).hasNext()) return { ok: true, skipped: true, name: name };   // already taken today
+  const copy = DriveApp.getFileById(ss.getId()).makeCopy(name, folder);
+  PropertiesService.getScriptProperties().setProperty('lastBackup', JSON.stringify({ at: now.toISOString(), name: name }));
+  return { ok: true, name: name, id: copy.getId() };
+}
+
+
+function notify_(subject, body) {
+  try { MailApp.sendEmail(Session.getEffectiveUser().getEmail(), subject, body); } catch (err) { /* email is best effort */ }
+}
+
+function ordersCount_() {
+  const sh = SpreadsheetApp.getActiveSpreadsheet().getSheetByName(ORDERS_SHEET);
+  return sh ? Math.max(0, lastRowWithValue_(sh, 1) - FIRST_ROW + 1) : 0;
+}
+
+// Called by the monthly trigger: backs up, archives old orders if Orders is large, then emails you a short note (or an alert if anything fails).
+function monthlyBackup() {
+  try {
+    const r = backupNow_(new Date());
+    const rows = ordersCount_();
+    let subject = 'Vavi: monthly sheet backup done';
+    let body = 'Backup saved: ' + r.name + '\nOrders in the sheet: ' + rows + '\n\nNothing for you to do.';
+    if (rows >= ARCHIVE_AT) {
+      const lock = LockService.getScriptLock();
+      lock.waitLock(30000);
+      let a;
+      try { a = archiveOld_(new Date(), false); } finally { lock.releaseLock(); }
+      if (a.archived) {
+        subject = 'Vavi: old orders archived';
+        body = 'Backup saved: ' + r.name + '\nOld orders moved to a new Google Sheet: ' + a.file + ' (Drive folder "' + ARCHIVE_FOLDER + '")\nOrders archived: ' + a.archived + '\nOrders kept in the sheet: ' + a.kept + '\n\nYour Dashboard and summary tabs still include the archived days. Nothing for you to do.';
+      } else {
+        subject = 'Vavi: sheet is large but nothing old enough to archive';
+        body = 'Backup saved: ' + r.name + '\nOrders in the sheet: ' + rows + '\n' + (a.reason || '') + '\n\nThe sheet may feel slower. Ask Claude if this keeps showing.';
+      }
+    }
+    notify_(subject, body);
+    return r;
+  } catch (err) {
+    notify_('Vavi: BACKUP FAILED', 'The monthly backup or archive did not work: ' + (err && err.message ? err.message : err) + '\n\nOpen the Apps Script editor and run backupNow, or ask Claude for help.');
+    throw err;
+  }
+}
+
+// Heading rows (1-4) of Orders and Daily Summary get a warning if someone edits them by accident. Warning only: nothing is blocked.
+function protectHeaders_() {
+  const ss = SpreadsheetApp.getActiveSpreadsheet();
+  [ORDERS_SHEET, DAILY_SHEET].forEach(function (name) {
+    const sh = ss.getSheetByName(name);
+    if (!sh) return;
+    const done = sh.getProtections(SpreadsheetApp.ProtectionType.RANGE).some(function (p) { return p.getDescription() === 'Vavi headings'; });
+    if (done) return;
+    const p = sh.getRange(1, 1, FIRST_ROW - 1, sh.getMaxColumns()).protect();
+    p.setDescription('Vavi headings');
+    p.setWarningOnly(true);
+  });
+}
+function backupNow() { return backupNow_(new Date()); }       // run by hand any time
+
+// Run once: creates the folder, the monthly trigger, and takes the first backup straight away.
+function setupBackups() {
+  ScriptApp.getProjectTriggers().forEach(function (t) {
+    if (t.getHandlerFunction() === 'monthlyBackup') ScriptApp.deleteTrigger(t);
+  });
+  ScriptApp.newTrigger('monthlyBackup').timeBased().onMonthDay(1).atHour(2).create();
+  try { protectHeaders_(); } catch (err) { /* never let this stop the backup setup */ }
+  const r = backupNow_(new Date());
+  notify_('Vavi: backups are set up', 'First backup saved: ' + r.name + '\nA copy will be saved on the 1st of every month, and you will get a short email each time.');
+  return r;
+}
+
+/* ---------------------------------------------------------------- states */
+
+// Delivery pincode -> state, from the PIN prefix (India Post numbering). Border areas can land in a neighbour.
+function pinState_(pin) {
+  const p = String(pin == null ? '' : pin).replace(/\D/g, '');
+  if (p.length !== 6) return 'Unknown';
+  const n3 = +p.slice(0, 3), n2 = +p.slice(0, 2);
+  if (n3 === 160) return 'Chandigarh';
+  if (n3 === 403) return 'Goa';
+  if (n3 === 737) return 'Sikkim';
+  if (n3 === 744) return 'Andaman & Nicobar';
+  if (n3 >= 790 && n3 <= 792) return 'Arunachal Pradesh';
+  if (n3 >= 793 && n3 <= 794) return 'Meghalaya';
+  if (n3 === 795) return 'Manipur';
+  if (n3 === 796) return 'Mizoram';
+  if (n3 >= 797 && n3 <= 798) return 'Nagaland';
+  if (n3 === 799) return 'Tripura';
+  if (n3 >= 814 && n3 <= 835) return 'Jharkhand';
+  if ([246, 248, 249, 262, 263].indexOf(n3) >= 0) return 'Uttarakhand';
+  if (n2 === 11) return 'Delhi';
+  if (n2 === 12 || n2 === 13) return 'Haryana';
+  if (n2 === 14 || n2 === 15 || n2 === 16) return 'Punjab';
+  if (n2 === 17) return 'Himachal Pradesh';
+  if (n2 === 18 || n2 === 19) return 'Jammu & Kashmir';
+  if (n2 >= 20 && n2 <= 28) return 'Uttar Pradesh';
+  if (n2 >= 30 && n2 <= 34) return 'Rajasthan';
+  if (n2 >= 36 && n2 <= 39) return 'Gujarat';
+  if (n2 >= 40 && n2 <= 44) return 'Maharashtra';
+  if (n2 >= 45 && n2 <= 48) return 'Madhya Pradesh';
+  if (n2 === 49) return 'Chhattisgarh';
+  if (n2 === 50) return 'Telangana';
+  if (n2 >= 51 && n2 <= 53) return 'Andhra Pradesh';
+  if (n2 >= 56 && n2 <= 59) return 'Karnataka';
+  if (n2 >= 60 && n2 <= 64) return 'Tamil Nadu';
+  if (n2 >= 67 && n2 <= 69) return 'Kerala';
+  if (n2 >= 70 && n2 <= 74) return 'West Bengal';
+  if (n2 >= 75 && n2 <= 77) return 'Odisha';
+  if (n2 === 78) return 'Assam';
+  if (n2 >= 80 && n2 <= 85) return 'Bihar';
+  return 'Other';
+}
+
+/* ------------------------------------------------------------ sheet handling */
+
+function tz_() { return SpreadsheetApp.getActiveSpreadsheet().getSpreadsheetTimeZone(); }
+
+function dateKeyOf_(cell) {
+  // duck-typed: "instanceof Date" fails for values handed back by Google's sheet service
+  if (cell && typeof cell === 'object' && typeof cell.getTime === 'function') return Utilities.formatDate(cell, tz_(), 'yyyy-MM-dd');
+  if (typeof cell === 'number' && cell > 20000) return Utilities.formatDate(new Date(Math.round((cell - 25569) * 86400000) + 43200000), 'UTC', 'yyyy-MM-dd');
+  const p = parseDmy_(cell);
+  return p ? p.key : '';
+}
+
+function lastRowWithValue_(sheet, col) {
+  const max = sheet.getMaxRows();
+  if (max < FIRST_ROW) return FIRST_ROW - 1;
+  const vals = sheet.getRange(FIRST_ROW, col, max - FIRST_ROW + 1, 1).getValues();
+  for (let i = vals.length - 1; i >= 0; i--) {
+    if (vals[i][0] !== '' && vals[i][0] !== null) return FIRST_ROW + i;
+  }
+  return FIRST_ROW - 1;
+}
+
+function readOrders_(sheet, last, cols) {
+  if (last < FIRST_ROW) return [];
+  return sheet.getRange(FIRST_ROW, 1, last - FIRST_ROW + 1, cols || ORDER_COLS).getValues();
+}
+
+function orderObj_(v) {
+  return { dateKey: dateKeyOf_(v[0]), courier: v[1], awb: v[2], orderNo: v[3], category: v[5], payment: v[7], amount: v[8], state: pinState_(v[9]), orderDateKey: v[10] === '' || v[10] == null ? '' : dateKeyOf_(v[10]) };
+}
+
+function addOrders_(rows) {
+  const T0 = Date.now(), tm = {};
+  const ss = SpreadsheetApp.getActiveSpreadsheet();
+  const sh = ss.getSheetByName(ORDERS_SHEET);
+  if (!sh) throw new Error('Sheet "' + ORDERS_SHEET + '" not found.');
+  const last = lastRowWithValue_(sh, 1);
+  const existing = new Set();
+  const rowOf = {};                                   // order key -> {row, hasOrderDate}
+  readOrders_(sh, last).forEach(function (v, i) {
+    const k = orderKey_(v[3], v[2]);
+    if (k) { existing.add(k); rowOf[k] = { row: FIRST_ROW + i, has: v[10] !== '' && v[10] != null, hasLM: String(v[11] || '').trim() !== '' || String(v[12] || '').trim() !== '', hasSize: String(v[13] || '').trim() !== '' }; }
+  });
+  ensureOrderDateHeader_(sh);
+  tm.check = Date.now() - T0;
+
+  const plan = planAdd_(existing, rows);
+  const n = plan.toAdd.length;
+  const sentDates = {};
+  rows.forEach(function (r) { const p = parseDmy_(r.date); if (p) sentDates[p.key] = true; });
+  const addedByDate = {};
+
+  let shift = 0;       // how far the rows that were already in the sheet moved down
+  if (n) {
+    // New orders go to the TOP of the list (newest first): make room above the first order row and write them there.
+    const start = FIRST_ROW;
+    const hasOld = last >= FIRST_ROW;
+    if (hasOld) { sh.insertRowsBefore(FIRST_ROW, n); shift = n; }
+    else { const needRows = start + n - 1 - sh.getMaxRows(); if (needRows > 0) sh.insertRowsAfter(sh.getMaxRows(), needRows + 100); }
+    const zone = tz_();
+    const newestFirst = plan.toAdd.map(function (a, i) { return { a: a, i: i }; }).sort(function (x, y) { return x.a.dateKey < y.a.dateKey ? 1 : x.a.dateKey > y.a.dateKey ? -1 : x.i - y.i; }).map(function (x) { return x.a; });
+    const values = newestFirst.map(function (a) {
+      const r = a.row;
+      addedByDate[a.dateKey] = (addedByDate[a.dateKey] || 0) + 1;
+      const pin = String(r.pincode || '').trim();
+      const od = parseDmy_(r.orderDate);
+      return [
+        Utilities.parseDate(a.dateKey + ' 12:00:00', zone, 'yyyy-MM-dd HH:mm:ss'),
+        String(r.courier || ''), String(r.awb || ''), String(r.orderNo || ''),
+        String(r.sku || ''), String(r.category || ''), Number(r.qty) || 1,
+        String(r.payment || ''), Number(r.amount) || 0, /^\d+$/.test(pin) ? Number(pin) : pin,
+        od ? Utilities.parseDate(od.key + ' 12:00:00', zone, 'yyyy-MM-dd HH:mm:ss') : '',
+        String(r.customerName || ''), String(r.address || ''),
+        String(r.size || '').replace(/\s+/g, ' ').trim()
+      ];
+    });
+    const target = sh.getRange(start, 1, n, ORDER_COLS);
+    if (hasOld) sh.getRange(FIRST_ROW + n, 1, 1, ORDER_COLS).copyTo(target, SpreadsheetApp.CopyPasteType.PASTE_FORMAT, false);   // same look as the rows below (not the header)
+    sh.getRange(start, 1, n, 1).setNumberFormat('dd-mm-yyyy');
+    sh.getRange(start, 11, n, 1).setNumberFormat('dd-mm-yyyy');
+    sh.getRange(start, 12, n, 2).setNumberFormat('@');           // name and address stay text (e.g. 17-158 must not become a date)
+    sh.getRange(start, 14, n, 1).setNumberFormat('@');           // size stays text (e.g. 80 Cm)
+    sh.getRange(start, 3, n, 2).setNumberFormat('@');          // AWB and order no stay text
+    target.setValues(values);
+    SpreadsheetApp.flush();
+  }
+  tm.save = Date.now() - T0 - tm.check;
+  // refresh the Daily Summary for every day in this batch (also repairs days whose orders were already present)
+  let summaryError = '';
+  const T1 = Date.now();
+  if (Object.keys(sentDates).length) summaryError = queueJob_('summariesJob', function () { bgExtras_(); return refreshSummariesSafe_(); });   // rebuilt in the background, about a minute later
+  tm.summaryQueue = Date.now() - T1;
+  if (n > 0) queueRepeatTab_();
+  // orders already in the sheet that have no Order Date / customer details yet get them filled from the label
+  let filled = 0;
+  const zone2 = tz_();
+  rows.forEach(function (r) {
+    const info = rowOf[orderKey_(r.orderNo, r.awb)];
+    if (!info) return;
+    let touched = false;
+    const od = parseDmy_(r.orderDate);
+    if (od && !info.has) {
+      const c = sh.getRange(info.row + shift, 11, 1, 1);
+      c.setNumberFormat('dd-mm-yyyy');
+      c.setValues([[Utilities.parseDate(od.key + ' 12:00:00', zone2, 'yyyy-MM-dd HH:mm:ss')]]);
+      info.has = true; touched = true;
+    }
+    if ((r.customerName || r.address) && !info.hasLM) {
+      const c2 = sh.getRange(info.row + shift, 12, 1, 2);
+      c2.setNumberFormat('@');
+      c2.setValues([[String(r.customerName || ''), String(r.address || '')]]);
+      info.hasLM = true; touched = true;
+    }
+    const sz = String(r.size || '').replace(/\s+/g, ' ').trim();
+    if (sz && !info.hasSize) {
+      const c3 = sh.getRange(info.row + shift, 14, 1, 1);
+      c3.setNumberFormat('@');
+      c3.setValues([[sz]]);
+      info.hasSize = true; touched = true;
+    }
+    if (touched) filled++;
+  });
+  tm.total = Date.now() - T0;
+  return { ok: true, added: n, skipped: plan.skipped, invalid: plan.invalid, addedByDate: addedByDate, orderDatesFilled: filled, summaryError: summaryError, timing: tm };
+}
+
+function ensureOrderDateHeader_(sh) {
+  const names = ['Order Date', 'Customer Name', 'Address', 'Size'];
+  names.forEach(function (name, i) {
+    const h = sh.getRange(FIRST_ROW - 1, 11 + i, 1, 1);
+    if (String(h.getValues()[0][0] || '').trim()) return;
+    sh.getRange(FIRST_ROW - 1, 10, 1, 1).copyTo(h, SpreadsheetApp.CopyPasteType.PASTE_FORMAT, false);
+    h.setValues([[name]]);
+  });
+}
+
+/* ---------------------------------------------------------------- summaries */
+/*
+ * Daily Summary, Monthly Summary and Dashboard are rebuilt by the script from the day totals (the Orders sheet plus the
+ * History sheet of archived days). Categories and couriers come from your SKU list and from the orders themselves, so a
+ * new category gets its own column by itself. They refresh after every Send to Sheet and every SKU list save.
+ */
+const HEAD_ROW = FIRST_ROW - 1;
+const BASE_COURIERS = ['Delhivery', 'Xpress Bees'];
+
+function readHistory_() {
+  const sh = SpreadsheetApp.getActiveSpreadsheet().getSheetByName(HISTORY_SHEET);
+  if (!sh) return [];
+  const last = lastRowWithValue_(sh, 1);
+  if (last < FIRST_ROW) return [];
+  const out = [];
+  sh.getRange(FIRST_ROW, 1, last - FIRST_ROW + 1, 2).getValues().forEach(function (v) {
+    try { const d = JSON.parse(String(v[1])); if (d && d.d) out.push(d); } catch (err) { /* skip a damaged row */ }
+  });
+  return out;
+}
+
+// day totals: archived days from History plus every day found in Orders (Orders wins if a date is in both)
+function allDays_() {
+  const sh = SpreadsheetApp.getActiveSpreadsheet().getSheetByName(ORDERS_SHEET);
+  if (!sh) throw new Error('Sheet "' + ORDERS_SHEET + '" not found.');
+  const live = aggregateDays_(readOrders_(sh, lastRowWithValue_(sh, 1), 11).map(orderObj_));   // columns A-K only: the dashboard does not need names and addresses
+  const map = {};
+  readHistory_().forEach(function (d) { map[d.d] = d; });
+  live.forEach(function (d) { map[d.d] = d; });
+  return Object.keys(map).sort().map(function (k) { return map[k]; });
+}
+
+function summaryLayout_(days) {
+  const seenC = {}, seenK = {};
+  days.forEach(function (d) {
+    Object.keys(d.couriers || {}).forEach(function (c) { if (c) seenC[c] = true; });
+    Object.keys(d.cats || {}).forEach(function (c) { if (c) seenK[c] = true; });
+  });
+  const couriers = BASE_COURIERS.slice();
+  Object.keys(seenC).sort().forEach(function (c) { if (couriers.indexOf(c) < 0) couriers.push(c); });
+  let cats = [];
+  try { const g = skuGet_(); if (g.exists && g.categories.length) cats = g.categories.map(function (c) { return c.name; }); } catch (err) { /* use the built-in list */ }
+  if (!cats.length) cats = CATEGORIES.slice();
+  Object.keys(seenK).sort().forEach(function (c) { if (c !== 'Other' && cats.indexOf(c) < 0) cats.push(c); });
+  if (seenK['Other']) cats.push('Other');
+  return { couriers: couriers, cats: cats };
+}
+
+function dayCells_(d, lay) {
+  const total = d.total || 0, sales = Math.round(d.sales || 0);
+  return [total]
+    .concat(lay.couriers.map(function (c) { return (d.couriers || {})[c] || 0; }))
+    .concat([d.cod || 0, d.prepaid || 0])
+    .concat(lay.cats.map(function (c) { return (d.cats || {})[c] || 0; }))
+    .concat([sales, total ? Math.round(sales / total) : 0]);
+}
+
+function prepareSheet_(ss, name, rowsNeeded, colsNeeded) {
+  let sh = ss.getSheetByName(name);
+  if (!sh) {
+    sh = ss.insertSheet(name);
+    sh.getRange(1, 1, 1, 1).setValues([['VAVI COLLECTIONS']]);
+    sh.getRange(1, 1, 1, 1).setFontWeight('bold');
+    sh.setFrozenRows(HEAD_ROW);
+  }
+  if (rowsNeeded > sh.getMaxRows()) sh.insertRowsAfter(sh.getMaxRows(), rowsNeeded - sh.getMaxRows() + 50);
+  if (colsNeeded > sh.getMaxColumns()) sh.insertColumnsAfter(sh.getMaxColumns(), colsNeeded - sh.getMaxColumns());
+  return sh;
+}
+
+function writeTable_(sh, header, rows, firstColFormat, dateAsFirst) {
+  const width = header.length;
+  const max = sh.getMaxRows();
+  if (max >= HEAD_ROW) sh.getRange(HEAD_ROW, 1, max - HEAD_ROW + 1, Math.max(sh.getMaxColumns(), width)).clearContent();
+  sh.getRange(HEAD_ROW, 1, 1, 1).copyTo(sh.getRange(HEAD_ROW, 1, 1, width), SpreadsheetApp.CopyPasteType.PASTE_FORMAT, false);
+  const h = sh.getRange(HEAD_ROW, 1, 1, width);
+  h.setValues([header]);
+  h.setFontWeight('bold').setBackground('#222222').setFontColor('#ffffff');
+  if (rows.length) {
+    sh.getRange(FIRST_ROW, 1, rows.length, 1).setNumberFormat(firstColFormat);
+    sh.getRange(FIRST_ROW, 2, rows.length, width - 1).setNumberFormat('#,##0');
+    sh.getRange(FIRST_ROW, 1, rows.length, width).setValues(rows);
+  }
+}
+
+function writeDaily_(ss, days, lay) {
+  const header = ['Date', 'Total Orders'].concat(lay.couriers, ['COD', 'Prepaid'], lay.cats, ['Sales (Rs)', 'Avg Order Value (Rs)']);
+  const zone = tz_();
+  const rows = days.map(function (d) { return [Utilities.parseDate(d.d + ' 12:00:00', zone, 'yyyy-MM-dd HH:mm:ss')].concat(dayCells_(d, lay)); }).reverse();   // newest day on top
+  const sh = prepareSheet_(ss, DAILY_SHEET, FIRST_ROW + rows.length, header.length);
+  writeTable_(sh, header, rows, 'dd-mm-yyyy');
+}
+
+function writeMonthly_(ss, days, lay) {
+  const months = {};
+  days.forEach(function (d) {
+    const k = d.d.slice(0, 7), m = months[k] || (months[k] = { total: 0, couriers: {}, cod: 0, prepaid: 0, cats: {}, sales: 0 });
+    m.total += d.total || 0; m.cod += d.cod || 0; m.prepaid += d.prepaid || 0; m.sales += d.sales || 0;
+    Object.keys(d.couriers || {}).forEach(function (c) { m.couriers[c] = (m.couriers[c] || 0) + d.couriers[c]; });
+    Object.keys(d.cats || {}).forEach(function (c) { m.cats[c] = (m.cats[c] || 0) + d.cats[c]; });
+  });
+  const header = ['Month', 'Total Orders'].concat(lay.couriers, ['COD', 'Prepaid'], lay.cats, ['Sales (Rs)', 'Avg Order Value (Rs)', 'Top Category']);
+  const zone = tz_();
+  const rows = Object.keys(months).sort().reverse().map(function (k) {   // newest month on top
+    const m = months[k];
+    let top = '', n = 0;
+    lay.cats.forEach(function (c) { if ((m.cats[c] || 0) > n) { n = m.cats[c]; top = c; } });
+    return [Utilities.parseDate(k + '-01 12:00:00', zone, 'yyyy-MM-dd HH:mm:ss')].concat(dayCells_(m, lay), [top]);
+  });
+  const sh = prepareSheet_(ss, MONTHLY_SHEET, FIRST_ROW + rows.length, header.length);
+  writeTable_(sh, header, rows, 'mmm yyyy');
+  if (rows.length) sh.getRange(FIRST_ROW, header.length, rows.length, 1).setNumberFormat('@');   // Top Category is text
+}
+
+function writeDashboard_(ss, days, lay, dailyLastRow) {
+  const sh = prepareSheet_(ss, DASH_SHEET, 60, 12);
+  sh.getCharts().forEach(function (c) { sh.removeChart(c); });
+  const max = sh.getMaxRows();
+  sh.getRange(HEAD_ROW, 1, max - HEAD_ROW + 1, sh.getMaxColumns()).clear();
+  const tot = { total: 0, sales: 0, cod: 0, prepaid: 0, couriers: {}, cats: {} };
+  days.forEach(function (d) {
+    tot.total += d.total || 0; tot.sales += d.sales || 0; tot.cod += d.cod || 0; tot.prepaid += d.prepaid || 0;
+    Object.keys(d.couriers || {}).forEach(function (c) { tot.couriers[c] = (tot.couriers[c] || 0) + d.couriers[c]; });
+    Object.keys(d.cats || {}).forEach(function (c) { tot.cats[c] = (tot.cats[c] || 0) + d.cats[c]; });
+  });
+  let r = HEAD_ROW;
+  const blocks = [];
+  function block(title, labels, valueOf) {
+    sh.getRange(r, 1, 1, 2).setValues([[title, 'Orders']]).setFontWeight('bold');
+    const vals = labels.map(function (l) { return [l, valueOf(l)]; });
+    if (vals.length) sh.getRange(r + 1, 1, vals.length, 2).setValues(vals);
+    blocks.push({ title: title, first: r, n: vals.length });
+    r += vals.length + 2;
+  }
+  block('Courier', lay.couriers, function (c) { return tot.couriers[c] || 0; });
+  block('Category', lay.cats, function (c) { return tot.cats[c] || 0; });
+  block('Payment', ['COD', 'Prepaid'], function (p) { return p === 'COD' ? tot.cod : tot.prepaid; });
+  sh.getRange(r, 1, 2, 2).setValues([['Total orders', tot.total], ['Total sales (Rs)', Math.round(tot.sales)]]);
+  sh.getRange(r, 2, 2, 1).setNumberFormat('#,##0');
+  try {
+    const pos = [[HEAD_ROW, 4], [HEAD_ROW, 11], [HEAD_ROW + 15, 4]];
+    blocks.forEach(function (b, i) {
+      sh.insertChart(sh.newChart().setChartType(Charts.ChartType.PIE).addRange(sh.getRange(b.first, 1, b.n + 1, 2)).setNumHeaders(1)
+        .setPosition(pos[i][0], pos[i][1], 0, 0).setOption('title', 'Orders by ' + b.title.toLowerCase()).setOption('width', 420).setOption('height', 260).build());
+    });
+    const ds = ss.getSheetByName(DAILY_SHEET);
+    if (ds && days.length) {
+      sh.insertChart(sh.newChart().setChartType(Charts.ChartType.COLUMN).addRange(ds.getRange(HEAD_ROW, 1, days.length + 1, 2)).setNumHeaders(1)
+        .setPosition(HEAD_ROW + 15, 11, 0, 0).setOption('title', 'Orders per day').setOption('reverseCategories', true).setOption('legend', { position: 'none' }).setOption('width', 480).setOption('height', 260).build());
+    }
+  } catch (err) { /* the numbers are already written; a chart problem must not undo them */ }
+}
+
+function refreshSummaries_() {
+  const ss = SpreadsheetApp.getActiveSpreadsheet();
+  const days = allDays_();
+  const lay = summaryLayout_(days);
+  writeDaily_(ss, days, lay);
+  writeMonthly_(ss, days, lay);
+  writeDashboard_(ss, days, lay);
+  SpreadsheetApp.flush();
+  return { days: days.length, categories: lay.cats.length };
+}
+
+// never lets a summary problem stop orders from being saved; returns '' or a readable problem
+function refreshSummariesSafe_() {
+  try { refreshSummaries_(); return ''; } catch (err) { return 'The summary tabs could not refresh: ' + (err && err.message ? err.message : err); }
+}
+
+function rebuildSummaries() {                       // run by hand any time
+  const lock = LockService.getScriptLock();
+  lock.waitLock(30000);
+  try { return refreshSummaries_(); } finally { lock.releaseLock(); }
+}
+
+/* ---------------------------------------------------------------- archiving */
+/*
+ * When Orders reaches ARCHIVE_AT rows, the monthly job (after taking its backup) moves every order older than
+ * ARCHIVE_KEEP_DAYS days into a new Google Sheet in the Drive folder "Meesho Orders Archive", keeps each archived
+ * day's totals in the History sheet so Dashboard and summaries never lose them, and removes those rows from Orders.
+ */
+const ARCHIVE_AT = 60000;
+const ARCHIVE_KEEP_DAYS = 365;
+const ARCHIVE_FOLDER = 'Meesho Orders Archive';
+
+function writeHistory_(newDays) {
+  const ss = SpreadsheetApp.getActiveSpreadsheet();
+  const map = {};
+  readHistory_().forEach(function (d) { map[d.d] = d; });
+  newDays.forEach(function (d) { map[d.d] = d; });
+  const keys = Object.keys(map).sort();
+  let sh = ss.getSheetByName(HISTORY_SHEET);
+  if (!sh) {
+    sh = ss.insertSheet(HISTORY_SHEET);
+    sh.getRange(1, 1, 1, 1).setValues([['VAVI COLLECTIONS']]);
+    sh.getRange(2, 1, 1, 1).setValues([['History: day totals of archived orders. Kept by the tool for the Dashboard and the summary tabs. Please do not edit or delete.']]);
+    sh.getRange(HEAD_ROW, 1, 1, 2).setValues([['Date', 'Day totals']]);
+    sh.setFrozenRows(HEAD_ROW);
+  }
+  const max = sh.getMaxRows();
+  if (max >= FIRST_ROW) sh.getRange(FIRST_ROW, 1, max - FIRST_ROW + 1, 2).clearContent();
+  if (keys.length) {
+    if (FIRST_ROW + keys.length - 1 > max) sh.insertRowsAfter(max, FIRST_ROW + keys.length - 1 - max + 20);
+    sh.getRange(FIRST_ROW, 1, keys.length, 2).setNumberFormat('@');
+    sh.getRange(FIRST_ROW, 1, keys.length, 2).setValues(keys.map(function (k) { return [k, JSON.stringify(map[k])]; }));
+  }
+}
+
+function archiveFolder_() {
+  const it = DriveApp.getFoldersByName(ARCHIVE_FOLDER);
+  return it.hasNext() ? it.next() : DriveApp.createFolder(ARCHIVE_FOLDER);
+}
+
+function archiveOld_(now, force) {
+  const ss = SpreadsheetApp.getActiveSpreadsheet();
+  const sh = ss.getSheetByName(ORDERS_SHEET);
+  const last = lastRowWithValue_(sh, 1);
+  const rows = readOrders_(sh, last);
+  const count = rows.filter(function (v) { return dateKeyOf_(v[0]); }).length;
+  if (!force && count < ARCHIVE_AT) return { ok: true, archived: 0, reason: 'Orders has ' + count + ' rows, below ' + ARCHIVE_AT + '.' };
+  const cutoff = Utilities.formatDate(new Date(now.getTime() - ARCHIVE_KEEP_DAYS * 86400000), 'UTC', 'yyyy-MM-dd');
+  const old = [], keep = [];
+  rows.forEach(function (v) {
+    const k = dateKeyOf_(v[0]);
+    if (k && k < cutoff) old.push(v); else if (k || v.some(function (x) { return x !== '' && x != null; })) keep.push(v);
+  });
+  if (!old.length) return { ok: true, archived: 0, reason: 'No orders older than ' + ARCHIVE_KEEP_DAYS + ' days.' };
+
+  const backup = backupNow_(now);                                  // safety copy first
+  const keys = old.map(function (v) { return dateKeyOf_(v[0]); }).sort();
+  const name = 'Meesho_Orders_Archive ' + keys[0] + ' to ' + keys[keys.length - 1];
+  const file = SpreadsheetApp.create(name);
+  const asheet = file.getSheets()[0];
+  asheet.setName('Orders');
+  const headRow = sh.getRange(HEAD_ROW, 1, 1, ORDER_COLS).getValues();
+  const need = old.length + 1;
+  if (need > asheet.getMaxRows()) asheet.insertRowsAfter(asheet.getMaxRows(), need - asheet.getMaxRows());
+  asheet.getRange(1, 1, 1, ORDER_COLS).setValues(headRow);
+  asheet.getRange(2, 3, old.length, 2).setNumberFormat('@');
+  asheet.getRange(2, 12, old.length, 3).setNumberFormat('@');      // name, address, size stay text
+  for (let i = 0; i < old.length; i += 5000) {
+    const part = old.slice(i, i + 5000);
+    asheet.getRange(2 + i, 1, part.length, ORDER_COLS).setValues(part);
+  }
+  SpreadsheetApp.flush();
+  if (asheet.getLastRow() - 1 !== old.length) throw new Error('The archive file did not receive all rows, so nothing was removed. Backup: ' + backup.name);
+  try { DriveApp.getFileById(file.getId()).moveTo(archiveFolder_()); } catch (err) { /* it stays in My Drive: fine */ }
+
+  writeCustomerHistory_(old);                                       // keep each customer's totals (loyal / repeat checks)
+  writeHistory_(aggregateDays_(old.map(orderObj_)));                // keep the Dashboard history
+
+  const maxR = sh.getMaxRows();
+  sh.getRange(FIRST_ROW, 1, maxR - FIRST_ROW + 1, ORDER_COLS).clearContent();
+  if (keep.length) {
+    sh.getRange(FIRST_ROW, 1, keep.length, 1).setNumberFormat('dd-mm-yyyy');
+    sh.getRange(FIRST_ROW, 11, keep.length, 1).setNumberFormat('dd-mm-yyyy');
+    sh.getRange(FIRST_ROW, 3, keep.length, 2).setNumberFormat('@');
+    sh.getRange(FIRST_ROW, 12, keep.length, 3).setNumberFormat('@');
+    sh.getRange(FIRST_ROW, 1, keep.length, ORDER_COLS).setValues(keep);
+  }
+  SpreadsheetApp.flush();
+  refreshSummariesSafe_();
+  statsCacheClear_();
+  return { ok: true, archived: old.length, kept: keep.length, file: name, backup: backup.name, url: file.getUrl ? file.getUrl() : '' };
+}
+
+function archiveNow() {                             // run by hand any time: same rule as the monthly job, even below ARCHIVE_AT
+  const lock = LockService.getScriptLock();
+  lock.waitLock(30000);
+  try { return archiveOld_(new Date(), true); } finally { lock.releaseLock(); }
+}
+
+// The dashboard numbers are kept for 5 minutes so opening the Dashboard again is quick. Adding orders or archiving clears them; the Refresh button always reads the sheet fresh.
+const STATS_CACHE_KEY = 'stats_v1', STATS_CACHE_SECS = 300, STATS_CHUNK = 30000;
+function statsCacheGet_() {
+  try {
+    const c = CacheService.getScriptCache(), n = Number(c.get(STATS_CACHE_KEY + '_n'));
+    if (!n) return null;
+    let s = '';
+    for (let i = 0; i < n; i++) { const part = c.get(STATS_CACHE_KEY + '_' + i); if (part == null) return null; s += part; }
+    return JSON.parse(s);
+  } catch (err) { return null; }
+}
+function statsCachePut_(obj) {
+  try {
+    const s = JSON.stringify(obj), n = Math.ceil(s.length / STATS_CHUNK), m = {};
+    m[STATS_CACHE_KEY + '_n'] = String(n);
+    for (let i = 0; i < n; i++) m[STATS_CACHE_KEY + '_' + i] = s.substr(i * STATS_CHUNK, STATS_CHUNK);
+    CacheService.getScriptCache().putAll(m, STATS_CACHE_SECS);
+  } catch (err) { /* no cache: the next call just reads the sheet */ }
+}
+function statsCacheClear_() {
+  widgetCacheClear_();
+  try {
+    const c = CacheService.getScriptCache(), n = Number(c.get(STATS_CACHE_KEY + '_n')) || 0, ks = [STATS_CACHE_KEY + '_n'];
+    for (let i = 0; i < n; i++) ks.push(STATS_CACHE_KEY + '_' + i);
+    c.removeAll(ks);
+  } catch (err) { /* nothing to clear */ }
+}
+
+// When orders were last sent to the sheet and how many were new, so every phone can show it on the Home page.
+function saveLastSent_(added, skipped) {
+  try { PropertiesService.getScriptProperties().setProperty('lastSent', JSON.stringify({ ts: new Date().toISOString(), added: Number(added) || 0, skipped: Number(skipped) || 0 })); } catch (err) { /* not important: the phone keeps its own copy */ }
+}
+function lastSent_() {
+  try { const v = PropertiesService.getScriptProperties().getProperty('lastSent'); return v ? JSON.parse(v) : null; } catch (err) { return null; }
+}
+
+function stats_(fresh) {
+  if (!fresh) { const hit = statsCacheGet_(); if (hit) { hit.cached = true; hit.lastSent = lastSent_(); return hit; } }
+  const days = allDays_();
+  const out = { ok: true, days: days, orders: days.reduce(function (a, d) { return a + (Number(d.total) || 0); }, 0), updated: new Date().toISOString() };
+  statsCachePut_(out);
+  out.lastSent = lastSent_();
+  return out;
+}
+
+if (typeof module !== 'undefined') {
+  module.exports = { skuAnalysis_: skuAnalysis_, customerBadges_: customerBadges_, badgesOf_: badgesOf_, newRepeat_, writeVizTab_, tidyOrders_, tidyProfitTabs_, tidyFraud_, orderLinesTabs_, tidySheets, summariesJob, vizJob, find_, widgetRepeat_, widgetRepeatCached_, widgetWeekCached_, widgetMixCached_, widgetMix_, widgetWeekBump_, widgetRefreshJob, widgetCacheClear_, refreshSummaries_, archiveOld_, loyal_, insights_, skuClean_, fraudLookup_, backupName_, backupNow_, setupBackups, monthlyBackup, repeatTabJob, secret_, orderSizes_, orderInfoSave_, returners_, clusterCustomers_, syncHighReturns_, customerHistory_, dayCustomers_, newRepeat_, findRow_, statusMap_, manualSet_, statusCacheClear_, infoMap_, lastBackup_, pinState_, parseDmy_, orderKey_, planAdd_, dailyValues_, aggregateDays_, doPost, CATEGORIES };
+}

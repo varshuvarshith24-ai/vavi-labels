@@ -2407,6 +2407,14 @@ i.im-l0 { display: inline-block; width: 14px; height: 14px; border-radius: 3px; 
 @media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) .seg-thumb { background: linear-gradient(180deg, rgba(255,255,255,.30), rgba(255,255,255,.14)); border-color: rgba(255,255,255,.28); box-shadow: 0 2px 8px rgba(0,0,0,.5), inset 0 1px 0 rgba(255,255,255,.35); } }
 @media (prefers-reduced-motion: reduce) { .seg-thumb, .seg button { transition: none; } }
 #cust-view > details.card > summary { display: none; }
+
+/* date boxes: the From and To fields always stay inside their card (iPhone date fields have a wide minimum size) */
+input[type="date"] { box-sizing: border-box; max-width: 100%; min-width: 0; }
+#cu-datebox label, #ska-datebox label, #d-from, #d-to { min-width: 0; }
+#cu-datebox, #ska-datebox { display: grid !important; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 10px; }
+#cu-datebox[hidden], #ska-datebox[hidden] { display: none !important; }
+#cu-datebox label, #ska-datebox label { display: block; min-width: 0; }
+#cu-datebox input, #ska-datebox input { width: 100%; font-size: 0.9rem; padding-left: 8px; padding-right: 8px; }
 </style>
 </head>
 <body>
@@ -4504,6 +4512,7 @@ i.im-l0 { display: inline-block; width: 14px; height: 14px; border-radius: 3px; 
     row.textContent = "";
     t.forEach(function (x) { row.appendChild(el("span", "bd " + x.cls, x.text)); });
     if (b && b.found) row.appendChild(el("small", "bd-n", b.orders + (b.orders === 1 ? " order" : " orders") + " · " + b.paid + " paid" + (b.returned ? " · " + b.returned + " returned" : "") + (b.rto ? " · " + b.rto + " RTO" : "") + (b.pending ? " · " + b.pending + " not updated yet" : "")));
+    else if (b && b.found === false) row.appendChild(el("small", "bd-n", "1 order · not updated yet · no earlier orders found"));
     else if (!t.length) { row.hidden = true; }
   }
   var bdQ = [], bdTimer = 0, bdMem = {};
@@ -5589,7 +5598,7 @@ i.im-l0 { display: inline-block; width: 14px; height: 14px; border-radius: 3px; 
 // App version and "new version available" notice (standalone page only). The page checks its own address for a newer build.
 (function () {
   if (window.claude && window.claude.use) return;
-  var VAVI_APP_VERSION="13 Dec 2026, 16:31"; window.VaviAppVersion = VAVI_APP_VERSION;
+  var VAVI_APP_VERSION="13 Dec 2026, 22:00"; window.VaviAppVersion = VAVI_APP_VERSION;
   function $(id) { return document.getElementById(id); }
   function el(tag, cls, text) { var n = document.createElement(tag); if (cls) n.className = cls; if (text !== undefined) n.textContent = text; return n; }
   var banner = $("upd-banner"), host = $("ver-card"), lastCheck = 0, newVer = "", showVn = function () {};
@@ -6801,7 +6810,7 @@ if (typeof module !== 'undefined' && module.exports) module.exports = api; else 
 (function () {
   var host = document.getElementById("health-card"), SH = window.VaviSheet;
   if (!host || !SH) return;
-  var EXPECT = "13 Dec 2026, 16:31", KEY = "vavi_health";
+  var EXPECT = "13 Dec 2026, 22:00", KEY = "vavi_health";
   function el(t, c, x) { var e = document.createElement(t); if (c) e.className = c; if (x != null) e.textContent = x; return e; }
   var MN = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
   function monthName(m) { var x = /^(\d{4})-(\d{2})/.exec(String(m || "")); return x ? MN[+x[2] - 1] + " " + x[1] : String(m || ""); }
@@ -7408,7 +7417,7 @@ if (typeof module !== 'undefined' && module.exports) module.exports = api; else 
     }).observe(document.body, { childList: true, subtree: true });
   }
   window.VaviSeg = { auto: auto, watch: watch };
-  ["ad-mode", "cust-seg", "frt-seg", "st-toggle", "cu-kind", "loy-tier"].forEach(function (id) { auto(document.getElementById(id)); });
+  ["ad-mode", "cust-seg", "frt-seg", "st-toggle", "loy-tier"].forEach(function (id) { auto(document.getElementById(id)); });
   watch(".th-seg");
   /* Customers: the slider picks one card at a time (the cards keep loading themselves when they open) */
   var cs = document.getElementById("cust-seg");

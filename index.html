@@ -2409,6 +2409,9 @@ i.im-l0 { display: inline-block; width: 14px; height: 14px; border-radius: 3px; 
 #cust-view > details.card > summary { display: none; }
 
 /* date boxes: the From and To fields always stay inside their card (iPhone date fields have a wide minimum size) */
+.todo-note { margin: 4px 2px 0; padding: 10px 12px; border: 1px dashed rgba(128,128,128,.45); border-radius: 12px; font-size: 0.78rem; line-height: 1.5; opacity: .92; }
+.todo-note b { display: block; font-size: 0.72rem; letter-spacing: .04em; text-transform: uppercase; opacity: .75; margin-bottom: 2px; }
+.todo-note[hidden] { display: none; }
 input[type="date"] { box-sizing: border-box; max-width: 100%; min-width: 0; }
 #cu-datebox label, #ska-datebox label, #d-from, #d-to { min-width: 0; }
 #cu-datebox, #ska-datebox { display: grid !important; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 10px; }
@@ -2460,6 +2463,7 @@ input[type="date"] { box-sizing: border-box; max-width: 100%; min-width: 0; }
     </section>
     <h2 class="sec-h" id="h-qa">Quick actions</h2>
     <div class="htiles"></div>
+    <div id="todo-note" class="todo-note" hidden></div>
   </div>
 
   <div id="view-labels" class="stack">
@@ -4365,6 +4369,7 @@ input[type="date"] { box-sizing: border-box; max-width: 100%; min-width: 0; }
   window.VaviLayout = { get: layout, set: function (m) { lsSet("vavi_layout", m === "default" ? "default" : "tiles"); applyLayout(); }, TILES: TILES, getHome: getHome, setHome: setHome, DEFAULT: HOME_DEF };
   function renderHome() {
     renderTiles();
+    if (window.VaviAd && window.VaviAd.todo) window.VaviAd.todo();
     var my = ++homeTok;
     if (!state.days.length) {
       try { var c = JSON.parse(lsGet(LS_CACHE) || "null"); if (c && c.days) { state.days = c.days; state.updated = c.updated; state.fromCache = true; } } catch (e) {}
@@ -5598,7 +5603,7 @@ input[type="date"] { box-sizing: border-box; max-width: 100%; min-width: 0; }
 // App version and "new version available" notice (standalone page only). The page checks its own address for a newer build.
 (function () {
   if (window.claude && window.claude.use) return;
-  var VAVI_APP_VERSION="13 Dec 2026, 22:00"; window.VaviAppVersion = VAVI_APP_VERSION;
+  var VAVI_APP_VERSION="14 Dec 2026, 15:19"; window.VaviAppVersion = VAVI_APP_VERSION;
   function $(id) { return document.getElementById(id); }
   function el(tag, cls, text) { var n = document.createElement(tag); if (cls) n.className = cls; if (text !== undefined) n.textContent = text; return n; }
   var banner = $("upd-banner"), host = $("ver-card"), lastCheck = 0, newVer = "", showVn = function () {};
@@ -6810,7 +6815,7 @@ if (typeof module !== 'undefined' && module.exports) module.exports = api; else 
 (function () {
   var host = document.getElementById("health-card"), SH = window.VaviSheet;
   if (!host || !SH) return;
-  var EXPECT = "13 Dec 2026, 22:00", KEY = "vavi_health";
+  var EXPECT = "14 Dec 2026, 15:19", KEY = "vavi_health";
   function el(t, c, x) { var e = document.createElement(t); if (c) e.className = c; if (x != null) e.textContent = x; return e; }
   var MN = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
   function monthName(m) { var x = /^(\d{4})-(\d{2})/.exec(String(m || "")); return x ? MN[+x[2] - 1] + " " + x[1] : String(m || ""); }
@@ -6821,6 +6826,21 @@ if (typeof module !== 'undefined' && module.exports) module.exports = api; else 
   var list = el("div", "stack"); list.style.gap = "0"; host.appendChild(list);
   var when = el("p", "help", ""); host.appendChild(when);
   var btn = el("button", "btn ghost", "Check now"); btn.type = "button"; host.appendChild(btn);
+  var ub = el("button", "btn ghost sm", "Update sheet script now"); ub.type = "button"; ub.style.marginLeft = "8px"; host.appendChild(ub);
+  var umsg = el("p", "help", ""); host.appendChild(umsg);
+  // asks the loader in Apps Script to fetch the newest Vavi_Sheet_Script.txt from GitHub right now (no 7-minute wait)
+  function pullScript() {
+    var u = ""; try { u = localStorage.getItem("vavi_sheet_url") || ""; } catch (e) {}
+    if (!u) return Promise.resolve("");
+    return fetch(u + (u.indexOf("?") < 0 ? "?" : "&") + "refresh=1", { redirect: "follow" }).then(function (r) { return r.text(); }).then(function (t) { return /script version/i.test(t) ? t : ""; }).catch(function () { return ""; });
+  }
+  ub.addEventListener("click", function () {
+    ub.disabled = true; umsg.textContent = "Updating the sheet script …";
+    pullScript().then(function (t) {
+      umsg.textContent = t ? t.replace(/^Vavi loader:\s*/i, "") : "Could not reach the loader. If you have not set it up, paste the script in Apps Script as before.";
+      run();
+    }).then(function () { ub.disabled = false; });
+  });
   function row(level, title, detail) {
     var r = el("div", "hc-row"); r.appendChild(el("span", "hc-dot hc-" + level, level === "ok" ? "✓" : level === "warn" ? "!" : "✕"));
     var t = el("div", ""); t.appendChild(el("b", "", title)); t.appendChild(el("div", "hc-d", detail)); r.appendChild(t); list.appendChild(r);
@@ -6828,12 +6848,12 @@ if (typeof module !== 'undefined' && module.exports) module.exports = api; else 
   function render(r, at, err) {
     list.textContent = "";
     var app = window.VaviAppVersion || "";
-    if (err === "old") row("bad", "Script and app", "The sheet script is older than this app. Paste the latest Vavi_Sheet_Script.txt in Apps Script, then Deploy > Manage deployments > pencil > New version > Deploy. If you got this script from another chat, ask that chat to start from the latest script and keep the SCRIPT_VERSION line unchanged, or bring that script here.");
+    if (err === "old") row("bad", "Script and app", "The sheet script is older than this app. Tap Update sheet script now. If it stays red, paste the latest Vavi_Sheet_Script.txt in Apps Script, then Deploy > Manage deployments > pencil > New version > Deploy. If you got this script from another chat, ask that chat to start from the latest script and keep the SCRIPT_VERSION line unchanged, or bring that script here.");
     else if (err) row("warn", "Script and app", "Could not reach the sheet (" + err + "). Check your internet and tap Check now.");
     else if (r) {
       var sv = r.scriptVersion || "";
       if (sv === EXPECT) row("ok", "Script and app match", "Both are on the " + EXPECT + " build.");
-      else if (!sv || ts(sv) < ts(EXPECT)) row("bad", "Script is older than the app", "Script build: " + (sv || "unknown") + ". This app expects " + EXPECT + ". Paste the latest Vavi_Sheet_Script.txt and deploy a New version. If you got this script from another chat, ask that chat to start from the latest script and keep the SCRIPT_VERSION line unchanged, or bring that script here.");
+      else if (!sv || ts(sv) < ts(EXPECT)) row("bad", "Script is older than the app", "Script build: " + (sv || "unknown") + ". This app expects " + EXPECT + ". Tap Update sheet script now. If it stays red, paste the latest Vavi_Sheet_Script.txt and deploy a New version. If you got this script from another chat, ask that chat to start from the latest script and keep the SCRIPT_VERSION line unchanged, or bring that script here.");
       else row("bad", "App is older than the script", "Script build: " + sv + ". Open Settings > App version > Update now.");
       var ms = r.months || [];
       if (!ms.length) row("warn", "Payment months saved", "None yet. Badges show “not updated yet” until you save a month in Settlements.");
@@ -6850,12 +6870,17 @@ if (typeof module !== 'undefined' && module.exports) module.exports = api; else 
     }
     when.textContent = (app ? "App build " + app + ". " : "") + (at ? "Checked at " + new Date(at).toLocaleTimeString("en-IN", { hour: "numeric", minute: "2-digit" }) + "." : "");
   }
-  var busy = false;
+  var busy = false, autoTried = false;
   function run() {
     if (busy) return; busy = true; btn.disabled = true;
     if (!SH.connected()) { render(null, 0, "sheet not connected"); busy = false; btn.disabled = false; return; }
     SH.call("health", {}, { tries: 2 }).then(function (r) {
-      var at = Date.now(); try { localStorage.setItem(KEY, JSON.stringify({ r: r, at: at })); } catch (e) {} render(r, at);
+      var at = Date.now();
+      if (!autoTried && r && r.scriptVersion !== EXPECT && ts(r.scriptVersion) < ts(EXPECT)) {   // script older than the app: ask the loader to fetch the newest one, then check again
+        autoTried = true;
+        return pullScript().then(function (t) { return t ? SH.call("health", {}, { tries: 2 }) : r; }).then(function (r2) { var at2 = Date.now(); try { localStorage.setItem(KEY, JSON.stringify({ r: r2, at: at2 })); } catch (e) {} render(r2, at2); });
+      }
+      try { localStorage.setItem(KEY, JSON.stringify({ r: r, at: at })); } catch (e) {} render(r, at);
     }).catch(function (e) { render(null, Date.now(), /unknown|action/i.test(e.message || "") ? "old" : (e.message || "error")); })
       .then(function () { busy = false; btn.disabled = false; btn.textContent = "Refresh"; });
   }
@@ -7286,6 +7311,28 @@ if (typeof module !== 'undefined' && module.exports) module.exports = api; else 
     data.months.slice(0, 4).forEach(function (m) { box.appendChild(el("div", "", mname(m.month) + " · " + remark(m))); });
     if (data.payThrough) box.appendChild(el("div", "", "Payments read up to " + dshort(data.payThrough) + " " + String(data.payThrough).slice(0, 4)));
   }
+  function drawTodo() {
+    var box = document.getElementById("todo-note"); if (!box) return;
+    var d = data; if (!d || !d.months || !d.months.length) { box.hidden = true; return; }
+    var now = new Date(), cur = now.getFullYear() * 12 + now.getMonth(), lastDue = cur - (now.getDate() >= 8 ? 1 : 2);   // last month's payment file is expected from the 8th
+    function idx(k) { var p = String(k).split("-"); return Number(p[0]) * 12 + Number(p[1]) - 1; }
+    var by = {}, lo = 1e9; d.months.forEach(function (m) { var i = idx(m.month); by[i] = m; if (i < lo) lo = i; });
+    var inf = {}; (d.influencer || []).forEach(function (m) { inf[idx(m.month)] = m; });
+    var lines = [];
+    for (var i = lo; i <= lastDue; i++) {
+      var m = by[i], need = [];
+      if (!m || m.basis !== "orders") need.push("Orders file");
+      if (!m || !(m.payLines > 0)) need.push("payment file");
+      else if (inf[i] && inf[i].known === false) need.push("payment file again (influencer fees)");
+      if (need.length) { var y = Math.floor(i / 12), mo = i % 12; lines.push(MN[mo] + " " + y + ": " + need.join(", ")); }
+    }
+    box.textContent = "";
+    if (!lines.length) { box.hidden = true; return; }
+    box.appendChild(el("b", "", "To do from you"));
+    lines.slice(0, 8).forEach(function (t) { box.appendChild(el("div", "", t)); });
+    if (lines.length > 8) box.appendChild(el("div", "", "and " + (lines.length - 8) + " more"));
+    box.hidden = false;
+  }
   function showMode() { var sg = document.getElementById("ad-mode"); sg.setAttribute("data-pos", mode); var bs = sg.querySelectorAll("button"); for (var i = 0; i < bs.length; i++) { var on = bs[i].getAttribute("data-v") === mode; bs[i].classList.toggle("on", on); bs[i].setAttribute("aria-pressed", on ? "true" : "false"); } }
   function renderInf() {
     var list = (data && data.influencer) || [];
@@ -7312,7 +7359,7 @@ if (typeof module !== 'undefined' && module.exports) module.exports = api; else 
     });
   }
   function render() {
-    body.textContent = ""; statusBox(); showMode();
+    body.textContent = ""; statusBox(); showMode(); drawTodo();
     if (mode === "inf" && data && data.months) { sub.textContent = (data.fromCache ? "Saved copy \u00b7 " : "Updated ") + (data.at || ""); renderInf(); return; }
     if (!data || !data.months || !data.months.length) { body.appendChild(el("p", "sub", "No ad data yet. Read a payment file in Settlements and it is saved here.")); sub.textContent = ""; return; }
     sub.textContent = (data.fromCache ? "Saved copy · " : "Updated ") + (data.at || "") + (data.payThrough ? " · payments read up to " + dshort(data.payThrough) : "");
@@ -7365,11 +7412,12 @@ if (typeof module !== 'undefined' && module.exports) module.exports = api; else 
     }).catch(function () { if (!data) body.textContent = "Could not load. Pull to refresh later."; }).then(function () { busy = false; btn.disabled = false; btn.textContent = "Refresh"; body.classList.remove("vdim"); });
   }
   try { var c = JSON.parse(lsGet(KEY) || "null"); if (c && c.months) { data = c; data.fromCache = true; } } catch (e) {}
+  drawTodo();
   btn.addEventListener("click", function () { load(true); });
   document.getElementById("ad-mode").addEventListener("click", function (e) { var b = e.target.closest("button"); if (!b) return; var m = b.getAttribute("data-v") === "inf" ? "inf" : "ads"; if (m !== mode) { mode = m; lsSet("vavi_ad_mode", mode); render(); } });
   window.addEventListener("vavi:ad", function () { if (data) render(); load(false); });
   window.addEventListener("vavi:profit", function () { statusBox(); load(false); });
-  window.VaviAd = { refresh: function () { at = 0; if (busy) { setTimeout(function () { at = 0; load(true); }, 2500); return; } load(true); } };
+  window.VaviAd = { todo: function () { drawTodo(); if (!data || Date.now() - at > 300000) load(false); }, refresh: function () { at = 0; if (busy) { setTimeout(function () { at = 0; load(true); }, 2500); return; } load(true); } };
   statusBox();
 })();
 </script>

@@ -5603,7 +5603,7 @@ input[type="date"] { box-sizing: border-box; max-width: 100%; min-width: 0; }
 // App version and "new version available" notice (standalone page only). The page checks its own address for a newer build.
 (function () {
   if (window.claude && window.claude.use) return;
-  var VAVI_APP_VERSION="14 Dec 2026, 15:19"; window.VaviAppVersion = VAVI_APP_VERSION;
+  var VAVI_APP_VERSION="15 Dec 2026, 08:41"; window.VaviAppVersion = VAVI_APP_VERSION;
   function $(id) { return document.getElementById(id); }
   function el(tag, cls, text) { var n = document.createElement(tag); if (cls) n.className = cls; if (text !== undefined) n.textContent = text; return n; }
   var banner = $("upd-banner"), host = $("ver-card"), lastCheck = 0, newVer = "", showVn = function () {};
@@ -6212,19 +6212,37 @@ if (typeof module !== 'undefined' && module.exports) module.exports = api; else 
   }
 
   /* ------------------------------ ad data: every line and ad deduction goes to the sheet for the Ad analysis page */
+  // Ad data is kept on this phone first and sent to the sheet in the background; if it fails it is retried by itself (safe to repeat: the sheet replaces the same orders)
+  var PENDK = "vavi_ad_pending", pushing = false, pushTimer = 0;
+  function pendGet() { try { return JSON.parse(localStorage.getItem(PENDK) || "null"); } catch (e) { return null; } }
+  function pendPut(x) { try { if (x) localStorage.setItem(PENDK, JSON.stringify(x)); else localStorage.removeItem(PENDK); } catch (e) {} }
+  var memPend = null;
+  function pushPending(say) {
+    var q = memPend || pendGet(); if (!q || pushing) return;
+    if (!SH.connected()) return;
+    pushing = true; if (pushTimer) { clearTimeout(pushTimer); pushTimer = 0; }
+    var CH = 1500;
+    function next() {
+      if (q.done >= q.lines.length) { memPend = null; pendPut(null); try { localStorage.removeItem("vavi_ad_cache"); } catch (e) {} if (window.VaviAd) window.VaviAd.refresh(); if (say) say("Ad data saved (" + int.format(q.nAd) + " ad orders).", "ok"); return Promise.resolve(); }
+      if (say) say("Saving ad data … " + int.format(Math.min(q.done + CH, q.lines.length)) + " of " + int.format(q.lines.length), "info");
+      var part = q.lines.slice(q.done, q.done + CH), first = q.done === 0;
+      return SH.call("ad_save", { lines: part, spend: first ? q.spend : [] }, { tries: 3 }).then(function () { q.done += CH; pendPut(q); return next(); });
+    }
+    next().catch(function (e) {
+      if (say) say("Ad data is kept on this phone and will be sent again by itself" + (e && e.message ? " (" + String(e.message).slice(0, 80) + ")" : "") + ".", "info");
+      pushTimer = setTimeout(function () { pushTimer = 0; pushPending(null); }, 60000);
+    }).then(function () { pushing = false; if (window.VaviAd && window.VaviAd.todo) window.VaviAd.todo(true); });
+  }
+  window.addEventListener("online", function () { pushPending(null); });
+  setTimeout(function () { pushPending(null); }, 3000);
   function saveAdData(p, base) {
-    if (!SH.connected() || !p.lines || !p.lines.length) return;
+    if (!p.lines || !p.lines.length) return;
     var lines = p.lines.filter(function (l) { return /^\d+(_\d+)?$/.test(String(l.subOrder).trim()); }).map(function (l) { return [l.subOrder, l.orderDate, l.sku, l.status === "BLANK" ? "" : l.status, l.settlement, l.ad ? 1 : 0, l.paymentDate, l.sale, l.aff || 0]; });
     var spend = (p.adList || []).map(function (a) { return [a.d, a.dd, a.c, a.t]; });
-    var nAd = lines.filter(function (l) { return l[5] === 1; }).length, CH = 6000, n = 0;
-    function say(t, kind) { if (parsed === p) msg("pf-msg", kind || "ok", base + " " + t); }
-    function next() {
-      if (n >= lines.length) { try { localStorage.removeItem("vavi_ad_cache"); } catch (e) {} if (window.VaviAd) window.VaviAd.refresh(); say("Ad data saved (" + int.format(nAd) + " ad orders)."); return Promise.resolve(); }
-      say("Saving ad data … " + int.format(Math.min(n + CH, lines.length)) + " of " + int.format(lines.length), "info");
-      var part = lines.slice(n, n + CH), first = n === 0; n += CH;
-      return SH.call("ad_save", { lines: part, spend: first ? spend : [] }, { tries: 4 }).then(next);
-    }
-    next().catch(function () { say("Ad data was not saved. Choose the file again to retry.", "bad"); });
+    var nAd = lines.filter(function (l) { return l[5] === 1; }).length;
+    var q = { lines: lines, spend: spend, nAd: nAd, done: 0, at: Date.now() };
+    memPend = q; pendPut(q); pushing = false;
+    pushPending(function (t, kind) { if (parsed === p) msg("pf-msg", kind || "ok", base + " " + t); });
   }
 
   /* ---------------------------------------------------------------- upload */
@@ -6815,7 +6833,7 @@ if (typeof module !== 'undefined' && module.exports) module.exports = api; else 
 (function () {
   var host = document.getElementById("health-card"), SH = window.VaviSheet;
   if (!host || !SH) return;
-  var EXPECT = "14 Dec 2026, 15:19", KEY = "vavi_health";
+  var EXPECT = "15 Dec 2026, 08:41", KEY = "vavi_health"; window.VaviExpect = EXPECT;
   function el(t, c, x) { var e = document.createElement(t); if (c) e.className = c; if (x != null) e.textContent = x; return e; }
   var MN = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
   function monthName(m) { var x = /^(\d{4})-(\d{2})/.exec(String(m || "")); return x ? MN[+x[2] - 1] + " " + x[1] : String(m || ""); }
@@ -7311,26 +7329,48 @@ if (typeof module !== 'undefined' && module.exports) module.exports = api; else 
     data.months.slice(0, 4).forEach(function (m) { box.appendChild(el("div", "", mname(m.month) + " · " + remark(m))); });
     if (data.payThrough) box.appendChild(el("div", "", "Payments read up to " + dshort(data.payThrough) + " " + String(data.payThrough).slice(0, 4)));
   }
+  // Home: "To do from you" - everything pending in the app, always shown (a tick when nothing is pending)
+  var healthBusy = false;
+  function healthCached() { try { return JSON.parse(lsGet("vavi_health") || "null"); } catch (e) { return null; } }
+  function loadHealth() {
+    var SH = window.VaviSheet; if (healthBusy || !SH || !SH.connected()) return;
+    var h = healthCached(); if (h && Date.now() - h.at < 1800000) return;
+    healthBusy = true;
+    SH.call("health", {}, { tries: 2 }).then(function (r) { lsSet("vavi_health", JSON.stringify({ r: r, at: Date.now() })); }).catch(function () {}).then(function () { healthBusy = false; drawTodo(); });
+  }
   function drawTodo() {
     var box = document.getElementById("todo-note"); if (!box) return;
-    var d = data; if (!d || !d.months || !d.months.length) { box.hidden = true; return; }
-    var now = new Date(), cur = now.getFullYear() * 12 + now.getMonth(), lastDue = cur - (now.getDate() >= 8 ? 1 : 2);   // last month's payment file is expected from the 8th
+    var SH = window.VaviSheet, items = [];
     function idx(k) { var p = String(k).split("-"); return Number(p[0]) * 12 + Number(p[1]) - 1; }
-    var by = {}, lo = 1e9; d.months.forEach(function (m) { var i = idx(m.month); by[i] = m; if (i < lo) lo = i; });
-    var inf = {}; (d.influencer || []).forEach(function (m) { inf[idx(m.month)] = m; });
-    var lines = [];
-    for (var i = lo; i <= lastDue; i++) {
+    function label(i) { return MN[i % 12] + " " + Math.floor(i / 12); }
+    if (!SH || !SH.connected()) items.push("Connect the sheet: Settings > Sheet settings");
+    try { if (localStorage.getItem("vavi_ad_pending")) items.push("Ad data is waiting to be sent to the sheet (it retries by itself; keep the app open)"); } catch (e) {}
+    var h = healthCached(), r = h && h.r, exp = window.VaviExpect || "";
+    function ts(x) { var t = Date.parse(String(x).replace(",", "")); return isNaN(t) ? 0 : t; }
+    if (r) {
+      if (exp && r.scriptVersion !== exp && ts(r.scriptVersion) < ts(exp)) items.push("Sheet script is older than the app: Settings > Health check > Update sheet script now");
+      if (r.ordersRows != null && r.ordersRows * 100 / (r.ordersLimit || 60000) >= 80) items.push("Orders tab is almost full: check Settings > Health check");
+      if (!r.lastBackup) items.push("No sheet backup recorded yet: check Settings > Health check");
+    }
+    var d = data, now = new Date(), cur = now.getFullYear() * 12 + now.getMonth(), lastDue = cur - (now.getDate() >= 8 ? 1 : 2);   // last month's payment file is expected from the 8th
+    var by = {}, lo = 1e9, paid = {};
+    if (d && d.months && d.months.length) d.months.forEach(function (m) { var i = idx(m.month); by[i] = m; if (i < lo) lo = i; });
+    if (r && r.months) r.months.forEach(function (m) { var i = idx(m); paid[i] = 1; if (i < lo) lo = i; });
+    if (lo > lastDue) lo = lastDue;
+    var inf = {}; if (d && d.influencer) d.influencer.forEach(function (m) { inf[idx(m.month)] = m; });
+    var from = Math.max(lo, lastDue - 12), known = (d && d.months) || (r && r.months);
+    if (known) for (var i = from; i <= lastDue; i++) {
       var m = by[i], need = [];
-      if (!m || m.basis !== "orders") need.push("Orders file");
-      if (!m || !(m.payLines > 0)) need.push("payment file");
+      if (d && d.months && (!m || m.basis !== "orders")) need.push("Orders file");
+      if (!(m && m.payLines > 0) && !paid[i]) need.push("payment file");
       else if (inf[i] && inf[i].known === false) need.push("payment file again (influencer fees)");
-      if (need.length) { var y = Math.floor(i / 12), mo = i % 12; lines.push(MN[mo] + " " + y + ": " + need.join(", ")); }
+      if (need.length) items.push(label(i) + ": " + need.join(", "));
     }
     box.textContent = "";
-    if (!lines.length) { box.hidden = true; return; }
     box.appendChild(el("b", "", "To do from you"));
-    lines.slice(0, 8).forEach(function (t) { box.appendChild(el("div", "", t)); });
-    if (lines.length > 8) box.appendChild(el("div", "", "and " + (lines.length - 8) + " more"));
+    if (!items.length) box.appendChild(el("div", "", (d || r) ? "\u2713 Nothing pending" : "Checking \u2026"));
+    items.slice(0, 10).forEach(function (t) { box.appendChild(el("div", "", "\u2022 " + t)); });
+    if (items.length > 10) box.appendChild(el("div", "", "and " + (items.length - 10) + " more"));
     box.hidden = false;
   }
   function showMode() { var sg = document.getElementById("ad-mode"); sg.setAttribute("data-pos", mode); var bs = sg.querySelectorAll("button"); for (var i = 0; i < bs.length; i++) { var on = bs[i].getAttribute("data-v") === mode; bs[i].classList.toggle("on", on); bs[i].setAttribute("aria-pressed", on ? "true" : "false"); } }
@@ -7408,7 +7448,7 @@ if (typeof module !== 'undefined' && module.exports) module.exports = api; else 
     if (!force && data && Date.now() - at < 120000) return;
     busy = true; btn.disabled = true; btn.textContent = "Updating …"; if (data) body.classList.add("vdim");
     SH.call("ad_get", {}, { tries: 2 }).then(function (r) {
-      data = r; at = Date.now(); lsSet(KEY, JSON.stringify(r)); render();
+      data = r; at = Date.now(); lsSet(KEY, JSON.stringify(r)); render(); drawTodo();
     }).catch(function () { if (!data) body.textContent = "Could not load. Pull to refresh later."; }).then(function () { busy = false; btn.disabled = false; btn.textContent = "Refresh"; body.classList.remove("vdim"); });
   }
   try { var c = JSON.parse(lsGet(KEY) || "null"); if (c && c.months) { data = c; data.fromCache = true; } } catch (e) {}
@@ -7417,7 +7457,7 @@ if (typeof module !== 'undefined' && module.exports) module.exports = api; else 
   document.getElementById("ad-mode").addEventListener("click", function (e) { var b = e.target.closest("button"); if (!b) return; var m = b.getAttribute("data-v") === "inf" ? "inf" : "ads"; if (m !== mode) { mode = m; lsSet("vavi_ad_mode", mode); render(); } });
   window.addEventListener("vavi:ad", function () { if (data) render(); load(false); });
   window.addEventListener("vavi:profit", function () { statusBox(); load(false); });
-  window.VaviAd = { todo: function () { drawTodo(); if (!data || Date.now() - at > 300000) load(false); }, refresh: function () { at = 0; if (busy) { setTimeout(function () { at = 0; load(true); }, 2500); return; } load(true); } };
+  window.VaviAd = { todo: function () { drawTodo(); loadHealth(); if (!data || Date.now() - at > 300000) load(false); }, refresh: function () { at = 0; if (busy) { setTimeout(function () { at = 0; load(true); }, 2500); return; } load(true); } };
   statusBox();
 })();
 </script>

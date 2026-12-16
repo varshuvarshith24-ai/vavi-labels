@@ -2409,6 +2409,28 @@ i.im-l0 { display: inline-block; width: 14px; height: 14px; border-radius: 3px; 
 #cust-view > details.card > summary { display: none; }
 
 /* date boxes: the From and To fields always stay inside their card (iPhone date fields have a wide minimum size) */
+.ad-hr { border: 0; border-top: 1px solid rgba(128,128,128,.35); margin: 12px 0; }
+.ad-sub { display: block; font-size: 0.7rem; opacity: .7; margin-top: 2px; }
+.ad-money { display: grid; gap: 6px; }
+.ad-mrow { display: flex; justify-content: space-between; gap: 10px; font-size: 0.88rem; }
+.ad-mrow.net { border-top: 1px solid rgba(128,128,128,.35); padding-top: 8px; margin-top: 2px; font-size: 1rem; }
+.ad-tools { display: inline-flex; align-items: center; gap: 6px; }
+#ad-month { width: auto; min-width: 0; max-width: 112px; margin: 0; padding: 5px 24px 5px 10px; font-size: 0.8rem; border-radius: 999px; }
+#ad-month[hidden] { display: none; }
+#ad-up > summary { cursor: pointer; list-style: none; margin-bottom: 0; }
+#ad-up[open] > summary { margin-bottom: 10px; }
+#ad-up > summary::-webkit-details-marker { display: none; }
+#ad-up > summary h2::after { content: " \25BE"; opacity: .6; }
+#ad-up:not([open]) > summary h2::after { content: " \25B8"; }
+.ad-g { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.ad-g .cu-tile { min-width: 0; }
+.ad-up-row input[type="file"] { display: none; }
+.ad-up-row .btn { text-align: center; justify-content: center; display: flex; }
+.ad-up-row { display: flex; gap: 8px; flex-wrap: wrap; }
+.ad-up-row .btn { flex: 1 1 140px; margin: 0; }
+#ad-pfmsg:empty, #ad-ofmsg:empty { display: none; }
+.ad-issues { margin-top: 10px; font-size: 0.8rem; line-height: 1.5; }
+.ad-issues b { display: block; font-size: 0.72rem; letter-spacing: .04em; text-transform: uppercase; opacity: .75; margin-bottom: 2px; }
 .todo-note { margin: 4px 2px 0; padding: 10px 12px; border: 1px dashed rgba(128,128,128,.45); border-radius: 12px; font-size: 0.78rem; line-height: 1.5; opacity: .92; }
 .todo-note b { display: block; font-size: 0.72rem; letter-spacing: .04em; text-transform: uppercase; opacity: .75; margin-bottom: 2px; }
 .todo-note[hidden] { display: none; }
@@ -2763,7 +2785,7 @@ input[type="date"] { box-sizing: border-box; max-width: 100%; min-width: 0; }
   </div>
   <section id="theme-view" class="stack" hidden><div id="theme-body" class="stack"></div></section>
   <section id="sku-view" class="stack" hidden><div id="sku-body" class="stack"></div></section>
-  <section id="ad-view" class="stack" hidden><div class="card"><div class="rep-bar"><h2 style="margin:0">Marketing</h2><button class="btn ghost sm" id="ad-refresh" type="button">Refresh</button></div><div class="seg" id="ad-mode" role="group" aria-label="Show"><button type="button" data-v="ads">Ad analysis</button><button type="button" data-v="inf">Influencer marketing</button></div><p class="sub" id="ad-sub"></p></div><div id="ad-body" class="stack"></div></section>
+  <section id="ad-view" class="stack" hidden><div class="card"><div class="rep-bar"><h2 style="margin:0">Marketing</h2><span class="ad-tools"><select id="ad-month" aria-label="Month"></select><button class="btn ghost sm" id="ad-refresh" type="button">Refresh</button></span></div><div class="seg" id="ad-mode" role="group" aria-label="Show"><button type="button" data-v="ads">Ad analysis</button><button type="button" data-v="inf">Influencer marketing</button></div><p class="sub" id="ad-sub"></p></div><details class="card" id="ad-up"><summary><h2 id="ad-up-h" style="margin:0">Files and status</h2></summary><div class="ad-up-row"><label class="btn ghost sm" id="ad-pf-pick"><span>Add payment file</span><input id="ad-pf" type="file" accept=".zip,.xlsx"></label><label class="btn ghost sm" id="ad-of-pick"><span>Add Orders file</span><input id="ad-of" type="file" accept=".csv,text/csv"></label></div><div id="ad-pfmsg" class="msg" role="status" aria-live="polite"></div><div id="ad-ofmsg" class="msg" role="status" aria-live="polite"></div><div id="ad-issues" class="ad-issues"></div></details><div id="ad-body" class="stack"></div></section>
   <div id="tip" role="status" hidden></div>
 </main>
 
@@ -5603,7 +5625,7 @@ input[type="date"] { box-sizing: border-box; max-width: 100%; min-width: 0; }
 // App version and "new version available" notice (standalone page only). The page checks its own address for a newer build.
 (function () {
   if (window.claude && window.claude.use) return;
-  var VAVI_APP_VERSION="15 Dec 2026, 20:31"; window.VaviAppVersion = VAVI_APP_VERSION;
+  var VAVI_APP_VERSION="16 Dec 2026, 09:04"; window.VaviAppVersion = VAVI_APP_VERSION;
   function $(id) { return document.getElementById(id); }
   function el(tag, cls, text) { var n = document.createElement(tag); if (cls) n.className = cls; if (text !== undefined) n.textContent = text; return n; }
   var banner = $("upd-banner"), host = $("ver-card"), lastCheck = 0, newVer = "", showVn = function () {};
@@ -6235,14 +6257,14 @@ if (typeof module !== 'undefined' && module.exports) module.exports = api; else 
   }
   window.addEventListener("online", function () { pushPending(null); });
   setTimeout(function () { pushPending(null); }, 3000);
-  function saveAdData(p, base) {
+  function saveAdData(p, base, sayFn) {
     if (!p.lines || !p.lines.length) return;
     var lines = p.lines.filter(function (l) { return /^\d+(_\d+)?$/.test(String(l.subOrder).trim()); }).map(function (l) { return [l.subOrder, l.orderDate, l.sku, l.status === "BLANK" ? "" : l.status, l.settlement, l.ad ? 1 : 0, l.paymentDate, l.sale, l.aff || 0]; });
     var spend = (p.adList || []).map(function (a) { return [a.d, a.dd, a.c, a.t]; });
     var nAd = lines.filter(function (l) { return l[5] === 1; }).length;
     var q = { lines: lines, spend: spend, nAd: nAd, done: 0, at: Date.now() };
     memPend = q; pendPut(q); pushing = false;
-    pushPending(function (t, kind) { if (parsed === p) msg("pf-msg", kind || "ok", base + " " + t); });
+    pushPending(sayFn || function (t, kind) { if (parsed === p) msg("pf-msg", kind || "ok", base + " " + t); });
   }
 
   /* ---------------------------------------------------------------- upload */
@@ -6548,6 +6570,22 @@ if (typeof module !== 'undefined' && module.exports) module.exports = api; else 
       return fetchSizes().then(function (m) { Object.keys(map).forEach(function (k) { m[k] = map[k]; }); assignSizes(parsed, m); varCost = {}; onMonth(); $("of-msg").textContent += " Sizes were applied to this month, check the prices below."; });
     });
   });
+  // Marketing page uploads: the payment file (ad data only) and the Orders file, without opening Settlements
+  window.VaviUpload = {
+    orders: function (f, msgId) { uploadOrders(f, msgId, function () {}); },
+    payment: function (f, msgId) {
+      var box = $(msgId);
+      function say(kind, text) { box.className = "msg" + (kind === "bad" ? " bad" : kind === "ok" ? " ok" : ""); box.textContent = text; }
+      say("", "Reading " + f.name + " \u2026");
+      if (typeof DecompressionStream === "undefined") { say("bad", "This browser cannot open zip files. Update iOS or Chrome, or choose the .xlsx file inside the zip."); return; }
+      P.parseFile(f).then(function (p) {
+        if (!p.lines.length) throw new Error("No order lines were found in this file.");
+        var readMsg = "Read " + int.format(p.lines.length) + " order lines and " + p.adsRows + " ad deductions (" + money(p.adsTotal) + ").";
+        say("ok", readMsg);
+        saveAdData(p, readMsg, function (t, kind) { say(kind === "bad" ? "bad" : kind === "info" ? "" : "ok", readMsg + " " + t); });
+      }).catch(function (e) { say("bad", e && e.message ? e.message : String(e)); });
+    }
+  };
   $("pf-month").addEventListener("change", onMonth);
   $("pf-pack").addEventListener("input", refresh);
   var rt = $("pf-rules").tBodies[0];
@@ -6833,7 +6871,7 @@ if (typeof module !== 'undefined' && module.exports) module.exports = api; else 
 (function () {
   var host = document.getElementById("health-card"), SH = window.VaviSheet;
   if (!host || !SH) return;
-  var EXPECT = "15 Dec 2026, 20:31", KEY = "vavi_health"; window.VaviExpect = EXPECT;
+  var EXPECT = "16 Dec 2026, 09:04", KEY = "vavi_health"; window.VaviExpect = EXPECT;
   function el(t, c, x) { var e = document.createElement(t); if (c) e.className = c; if (x != null) e.textContent = x; return e; }
   var MN = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
   function monthName(m) { var x = /^(\d{4})-(\d{2})/.exec(String(m || "")); return x ? MN[+x[2] - 1] + " " + x[1] : String(m || ""); }
@@ -7323,6 +7361,35 @@ if (typeof module !== 'undefined' && module.exports) module.exports = api; else 
   function remark(m) { return "Orders file " + tick(m.basis === "orders") + " · Payments " + tick(m.payLines > 0) + " · Ad cost " + tick(m.spendRows > 0); }
   var STN = { DELIVERED: "Delivered", SHIPPED: "Shipped", READY_TO_SHIP: "Ready to ship", RTO_LOCKED: "RTO on the way", RTO_COMPLETE: "RTO", RTO_DELIVERY_FAILED: "RTO" };
   function dshort(d) { var p = String(d).split("-"); return p.length === 3 ? Number(p[2]) + " " + (MN[Number(p[1]) - 1] || "") : d; }
+  // Marketing starts from August 2026 (earlier months are not used anywhere)
+  var FROM = "2026-08";
+  function cut(r) { if (!r) return r; if (r.months) r.months = r.months.filter(function (m) { return m.month >= FROM; }); if (r.influencer) r.influencer = r.influencer.filter(function (m) { return m.month >= FROM; }); return r; }
+  function isDue(i) { var n = new Date(), cur = n.getFullYear() * 12 + n.getMonth(); return i <= cur - (n.getDate() >= 8 ? 1 : 2); }   // payment of last month is expected from the 8th
+  // Marketing problems: q = a data-quality problem (also shown in the Home to-do), otherwise a missing file
+  function issues() {
+    var out = [], d = data; if (!d || !d.months) return out;
+    function idx(k) { var p = String(k).split("-"); return Number(p[0]) * 12 + Number(p[1]) - 1; }
+    d.months.slice(0, 6).forEach(function (m) {
+      var n = mname(m.month), due = isDue(idx(m.month));
+      if (m.basis !== "orders") out.push({ t: n + ": Orders file missing (ad orders are counted from payments only)." });
+      if (due && !(m.payLines > 0)) out.push({ t: n + ": payment file missing." });
+      if (due && m.payLines > 0 && !(m.spendRows > 0) && m.adOrders > 0) out.push({ q: 1, t: n + ": ad orders found but no ad cost. Add this month's payment file." });
+      if (m.spend > 0 && m.basis === "orders" && !(m.adOrders > 0)) out.push({ q: 1, t: n + ": ad cost found but no ad orders. Add this month's Orders file again." });
+      if (m.profitOf > 0 && m.profitCovered < m.profitOf) out.push({ q: 1, t: n + ": profit known for " + m.profitCovered + " of " + m.profitOf + " settled ad orders. Save this month in Settlements." });
+    });
+    (d.influencer || []).slice(0, 6).forEach(function (m) { if (m.known === false && isDue(idx(m.month))) out.push({ q: 1, t: mname(m.month) + ": influencer fees need the payment file read again." }); });
+    return out;
+  }
+  function drawIssues() {
+    var box = document.getElementById("ad-issues"); if (!box) return; box.textContent = "";
+    var pend = false; try { pend = !!localStorage.getItem("vavi_ad_pending"); } catch (e) {}
+    var it = issues(); if (pend) it.unshift({ t: "Ad data is waiting to be sent to the sheet. It retries by itself; keep the app open." });
+    if (!data || !data.months) { box.appendChild(el("div", "", pend ? "\u2022 " + it[0].t : "Checking \u2026")); return; }
+    var hd = document.getElementById("ad-up-h"); if (hd) hd.textContent = "Files and status" + (it.length ? " \u00b7 " + it.length + " to check" : " \u00b7 all good");
+    box.appendChild(el("b", "", it.length ? "Needs attention" : "Status"));
+    if (!it.length) box.appendChild(el("div", "", "\u2713 All good: nothing is missing for the last 6 months."));
+    it.slice(0, 12).forEach(function (x) { box.appendChild(el("div", "", "\u2022 " + x.t)); });
+  }
   function statusBox() {
     var box = document.getElementById("of-status"); if (!box) return; box.textContent = "";
     if (!data || !data.months) return;
@@ -7357,6 +7424,7 @@ if (typeof module !== 'undefined' && module.exports) module.exports = api; else 
     if (d && d.months && d.months.length) d.months.forEach(function (m) { var i = idx(m.month); by[i] = m; if (i < lo) lo = i; });
     if (r && r.months) r.months.forEach(function (m) { var i = idx(m); paid[i] = 1; if (i < lo) lo = i; });
     if (lo > lastDue) lo = lastDue;
+    lo = Math.max(lo, idx(FROM));   // nothing before August 2026
     var inf = {}; if (d && d.influencer) d.influencer.forEach(function (m) { inf[idx(m.month)] = m; });
     var from = Math.max(lo, lastDue - 12), known = (d && d.months) || (r && r.months);
     if (known) for (var i = from; i <= lastDue; i++) {
@@ -7366,6 +7434,7 @@ if (typeof module !== 'undefined' && module.exports) module.exports = api; else 
       else if (inf[i] && inf[i].known === false) need.push("payment file again (influencer fees)");
       if (need.length) items.push(label(i) + ": " + need.join(", "));
     }
+    issues().forEach(function (x) { if (x.q) items.push("Marketing, " + x.t); });
     box.textContent = "";
     box.appendChild(el("b", "", "To do from you"));
     if (!items.length) box.appendChild(el("div", "", (d || r) ? "\u2713 Nothing pending" : "Checking \u2026"));
@@ -7373,7 +7442,7 @@ if (typeof module !== 'undefined' && module.exports) module.exports = api; else 
     if (items.length > 10) box.appendChild(el("div", "", "and " + (items.length - 10) + " more"));
     box.hidden = false;
   }
-  function showMode() { var sg = document.getElementById("ad-mode"); sg.setAttribute("data-pos", mode); var bs = sg.querySelectorAll("button"); for (var i = 0; i < bs.length; i++) { var on = bs[i].getAttribute("data-v") === mode; bs[i].classList.toggle("on", on); bs[i].setAttribute("aria-pressed", on ? "true" : "false"); } }
+  function showMode() { var pb = document.getElementById("ad-month"); if (pb) pb.hidden = mode === "inf"; var sg = document.getElementById("ad-mode"); sg.setAttribute("data-pos", mode); var bs = sg.querySelectorAll("button"); for (var i = 0; i < bs.length; i++) { var on = bs[i].getAttribute("data-v") === mode; bs[i].classList.toggle("on", on); bs[i].setAttribute("aria-pressed", on ? "true" : "false"); } }
   function renderInf() {
     var list = (data && data.influencer) || [];
     if (!list.length) { body.appendChild(el("p", "sub", "No influencer data yet. Read a payment file in Settlements and it is saved here.")); return; }
@@ -7399,26 +7468,45 @@ if (typeof module !== 'undefined' && module.exports) module.exports = api; else 
     });
   }
   function render() {
-    body.textContent = ""; statusBox(); showMode(); drawTodo();
+    body.textContent = ""; statusBox(); showMode(); drawTodo(); drawIssues();
     if (mode === "inf" && data && data.months) { sub.textContent = (data.fromCache ? "Saved copy \u00b7 " : "Updated ") + (data.at || ""); renderInf(); return; }
-    if (!data || !data.months || !data.months.length) { body.appendChild(el("p", "sub", "No ad data yet. Read a payment file in Settlements and it is saved here.")); sub.textContent = ""; return; }
+    if (!data || !data.months || !data.months.length) { body.appendChild(el("p", "sub", busy ? "Loading \u2026" : "No ad data yet. Add a payment file and an Orders file above.")); sub.textContent = ""; return; }
     sub.textContent = (data.fromCache ? "Saved copy · " : "Updated ") + (data.at || "") + (data.payThrough ? " · payments read up to " + dshort(data.payThrough) : "");
+    var sel = document.getElementById("ad-month"), want = lsGet("vavi_ad_month");
+    var shown = data.months.filter(function (x) { return x.month === want; })[0] || data.months[0];
+    sel.textContent = ""; data.months.forEach(function (x) { var o = document.createElement("option"); o.value = x.month; o.textContent = mname(x.month); sel.appendChild(o); });
+    sel.value = shown.month;
     data.months.forEach(function (m, i) {
-      var d = el("details", "card fold"); if (i === 0) d.open = true;
+      if (m !== shown) return;
+      var d = el("details", "card fold"); d.open = true;
       var sm = el("summary", ""); sm.appendChild(el("h2", "", mname(m.month))); d.appendChild(sm);
       var fb = el("div", "fold-body");
       fb.appendChild(el("p", "sub", remark(m)));
-      var tiles = el("div", "cu-tiles");
       var full = m.basis === "orders";
-      tiles.appendChild(tile(m.spend ? rs(m.spend) : "–", "Ad spend"));
-      tiles.appendChild(tile(String(m.adOrders), "Ad orders · " + (m.adShare === null ? "–" : Math.round(m.adShare * 100)) + "% of " + nf.format(m.totalOrders) + " orders"));
-      tiles.appendChild(tile(full ? m.adCancelled + " · " + pc(m.adCancelPct) : "–", "Cancelled ad orders" + (full ? " (others " + pc(m.otherCancelPct) + ")" : "")));
-      tiles.appendChild(tile(full ? String(m.unsettled) : "–", "Unsettled ad orders"));
-      tiles.appendChild(tile(rs(m.settle), "Ad orders settled"));
+      function tile2(n, label, sub) { var t = tile(n, label); if (sub) t.appendChild(el("small", "ad-sub", sub)); return t; }
+      function pct(x, tot) { return tot ? (Math.round(x / tot * 1000) / 10) + "%" : "–"; }
+      var top = el("div", "ad-g");
+      top.appendChild(tile2(m.spend ? rs(m.spend) : "–", "Ad spend"));
+      top.appendChild(tile2(String(m.adOrders), "Ad orders received", (m.adShare === null ? "–" : Math.round(m.adShare * 100)) + "% of " + nf.format(m.totalOrders) + " orders"));
+      fb.appendChild(top);
+      fb.appendChild(el("hr", "ad-hr"));
+      var settled = m.delivered, shipped = m.delivered + m.returned, tot = m.adOrders;
+      var four = el("div", "ad-g");
+      four.appendChild(tile2(String(settled), "Settled", pct(settled, tot) + " of ad orders"));
+      four.appendChild(tile2(full ? String(m.unsettled) : "–", "Unsettled", full ? pct(m.unsettled, tot) + " of ad orders" : ""));
+      four.appendChild(tile2(full ? String(m.adCancelled) : "–", "Cancelled", full ? pct(m.adCancelled, tot) + " cancelled" : ""));
+      four.appendChild(tile2(String(m.returned), "Returned", pct(m.returned, shipped) + " returned"));
+      fb.appendChild(four);
+      fb.appendChild(el("hr", "ad-hr"));
       var hasP = m.profitAfter !== null && m.profitAfter !== undefined, partP = hasP && m.profitOf && m.profitCovered < m.profitOf;
-      tiles.appendChild(tile(hasP ? rs(m.profitAfter) : "–", "Profit after ad spend"));
-      tiles.appendChild(tile(pc(m.adReturnPct) + " / " + pc(m.otherReturnPct), "Returns: ads / others"));
-      fb.appendChild(tiles);
+      var money = el("div", "ad-money");
+      function mrow(l, v, cls) { var r = el("div", "ad-mrow" + (cls ? " " + cls : "")); r.appendChild(el("span", "", l)); r.appendChild(el("b", "", v)); money.appendChild(r); }
+      function sg(x) { return (x < 0 ? "\u2212" : "") + rs(Math.abs(x)); }
+      mrow("Profit on settled orders", hasP ? sg(m.profitSettled) : "–");
+      mrow("Return charges (" + m.returned + " returned)", hasP ? sg(m.returnCharges) : "–");
+      mrow("Ad spend", m.spend ? sg(-m.spend) : "–");
+      mrow("Net profit from ads", hasP ? sg(m.profitAfter) : "–", "net");
+      fb.appendChild(money);
       var notes = [];
       if (!full) notes.push("read this month\u2019s Orders file in Settlements for all orders and cancelled ones");
       if (!m.spend && m.adOrders) notes.push("no ad cost saved for this month");
@@ -7442,17 +7530,28 @@ if (typeof module !== 'undefined' && module.exports) module.exports = api; else 
       d.appendChild(fb); body.appendChild(d);
     });
   }
+  var failN = 0;
   function load(force) {
     var SH = window.VaviSheet; if (!SH || !SH.connected()) { render(); return; }
     if (busy) return;
     if (!force && data && Date.now() - at < 120000) return;
-    busy = true; btn.disabled = true; btn.textContent = "Updating …"; if (data) body.classList.add("vdim");
-    SH.call("ad_get", {}, { tries: 2 }).then(function (r) {
-      data = r; at = Date.now(); lsSet(KEY, JSON.stringify(r)); render(); drawTodo();
-    }).catch(function () { if (!data) body.textContent = "Could not load. Pull to refresh later."; }).then(function () { busy = false; btn.disabled = false; btn.textContent = "Refresh"; body.classList.remove("vdim"); });
+    busy = true; btn.textContent = "Updating …";
+    SH.call("ad_get", {}, { tries: 3 }).then(function (r) {
+      failN = 0; data = cut(r); at = Date.now(); lsSet(KEY, JSON.stringify(r)); render(); drawTodo();
+    }).catch(function () { failN++; if (data) sub.textContent = "Saved copy from " + (data.at || "earlier") + " \u00b7 could not update, trying again \u2026"; else body.textContent = "Could not load yet. Trying again \u2026"; if (failN < 5) setTimeout(function () { load(true); }, 12000 * failN); }).then(function () { busy = false; btn.textContent = "Refresh"; });
   }
-  try { var c = JSON.parse(lsGet(KEY) || "null"); if (c && c.months) { data = c; data.fromCache = true; } } catch (e) {}
+  try { var c = JSON.parse(lsGet(KEY) || "null"); if (c && c.months) { data = cut(c); data.fromCache = true; } } catch (e) {}
   drawTodo();
+  (function () {
+    var pf = document.getElementById("ad-pf"), of = document.getElementById("ad-of");
+    if (pf) pf.addEventListener("change", function (e) { var f = e.target.files[0]; e.target.value = ""; if (f && window.VaviUpload) window.VaviUpload.payment(f, "ad-pfmsg"); });
+    if (of) of.addEventListener("change", function (e) { var f = e.target.files[0]; e.target.value = ""; if (f && window.VaviUpload) window.VaviUpload.orders(f, "ad-ofmsg"); });
+  })();
+  (function () {
+    var sel = document.getElementById("ad-month"), up = document.getElementById("ad-up");
+    if (sel) sel.addEventListener("change", function () { lsSet("vavi_ad_month", sel.value); render(); });
+    if (up) { up.open = lsGet("vavi_ad_up") !== "closed"; up.addEventListener("toggle", function () { lsSet("vavi_ad_up", up.open ? "open" : "closed"); }); }
+  })();
   btn.addEventListener("click", function () { load(true); });
   document.getElementById("ad-mode").addEventListener("click", function (e) { var b = e.target.closest("button"); if (!b) return; var m = b.getAttribute("data-v") === "inf" ? "inf" : "ads"; if (m !== mode) { mode = m; lsSet("vavi_ad_mode", mode); render(); } });
   window.addEventListener("vavi:ad", function () { if (data) render(); load(false); });

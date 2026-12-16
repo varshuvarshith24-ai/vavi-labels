@@ -1033,7 +1033,7 @@ function customerHistory_(req, rowsIn) {
   return { ok: true, found: true, name: hit.name, address: hit.address, pincode: pin, conf: hit.conf, names: hit.names.length > 1 ? hit.names.slice(0, 5) : [], orders: hit.list.length, paid: st.paid + st.shipped, returned: st.returned, rto: st.rto, pending: st.pending, cancelled: st.cancelled, list: hit.list.slice(0, 80), paymentMonths: checked.months };
 }
 
-const SCRIPT_VERSION = '15 Dec 2026, 20:31';   // the app compares this with the version it expects (Settings > Health check)
+const SCRIPT_VERSION = '16 Dec 2026, 09:04';   // the app compares this with the version it expects (Settings > Health check)
 
 // One screen of "is everything in order": script version, saved payment months, size of the Orders tab, last backup
 function health_() {
@@ -1715,7 +1715,7 @@ function adGet_() {
   });
   Object.keys(pay).forEach(function (no) { if (recs[no] || !pay[no].od) return; recs[no] = { m: pay[no].od.slice(0, 7), ad: pay[no].ad, o: pay[no].o, sku: pay[no].sku, od: pay[no].od }; });
   const M = {};
-  const get = function (m) { return M[m] || (M[m] = { month: m, spend: 0, ads: 0, ad: { n: 0, d: 0, r: 0, c: 0, p: 0, settle: 0, profit: 0, profitN: 0 }, org: { n: 0, d: 0, r: 0, c: 0, p: 0 }, sku: {}, uns: [], pl: 0 }); };
+  const get = function (m) { return M[m] || (M[m] = { month: m, spend: 0, ads: 0, ad: { n: 0, d: 0, r: 0, c: 0, p: 0, settle: 0, profit: 0, profitN: 0, profitD: 0, profitR: 0 }, org: { n: 0, d: 0, r: 0, c: 0, p: 0 }, sku: {}, uns: [], pl: 0 }); };
   let through = '';
   Object.keys(recs).forEach(function (no) {
     const x = recs[no]; if (x.od > through) through = x.od;
@@ -1724,7 +1724,7 @@ function adGet_() {
     if (x.ad && x.o !== 'c' && x.st && !pay[no]) g.uns.push({ no: no, od: x.od, sku: x.sku, st: x.st });   // placed, not cancelled, no payment line yet
     if (x.ad) {
       if (pay[no]) t.settle += pay[no].settle;
-      if (profit[no] !== undefined) { t.profit += profit[no]; t.profitN++; }
+      if (profit[no] !== undefined) { t.profit += profit[no]; t.profitN++; if (x.o === 'd') t.profitD += profit[no]; else if (x.o === 'r') t.profitR += profit[no]; }
       if (x.o !== 'c') { const k = x.sku || '(no SKU)', s = g.sku[k] || (g.sku[k] = { sku: k, n: 0, d: 0, r: 0 }); s.n++; if (x.o === 'd') s.d++; if (x.o === 'r') s.r++; }
     }
   });
@@ -1740,7 +1740,7 @@ function adGet_() {
       adShare: a.n + o.n ? a.n / (a.n + o.n) : null,
       adCancelPct: full && a.n ? a.c / a.n * 100 : null, otherCancelPct: full && o.n ? o.c / o.n * 100 : null,
       delivered: a.d, returned: a.r, pending: a.p, settle: r2(a.settle),
-      profitAfter: a.profitN ? r2(a.profit - g.spend) : null, profitCovered: cov, profitOf: aClosed,
+      profitAfter: a.profitN ? r2(a.profit - g.spend) : null, profitSettled: a.profitN ? r2(a.profitD) : null, returnCharges: a.profitN ? r2(a.profitR) : null, profitCovered: cov, profitOf: aClosed,
       adReturnPct: aClosed ? a.r / aClosed * 100 : null, otherReturnPct: oClosed ? o.r / oClosed * 100 : null,
       skus: Object.keys(g.sku).map(function (s) { return g.sku[s]; }).sort(function (x, y) { return y.n - x.n; }).slice(0, 10)
     };

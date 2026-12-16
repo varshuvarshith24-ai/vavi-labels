@@ -2422,6 +2422,20 @@ i.im-l0 { display: inline-block; width: 14px; height: 14px; border-radius: 3px; 
 #ad-up > summary::-webkit-details-marker { display: none; }
 #ad-up > summary h2::after { content: " \25BE"; opacity: .6; }
 #ad-up:not([open]) > summary h2::after { content: " \25B8"; }
+.ad-g3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-top: 8px; }
+.ad-g3 .cu-tile { min-width: 0; padding-left: 8px; padding-right: 8px; }
+.ad-g3 .cu-tile b { font-size: 1.15rem; }
+.ad-g3 .cu-tile.open { grid-column: 1 / -1; order: 3; }
+.ad-more { max-height: 0; overflow: hidden; opacity: 0; transition: max-height .3s ease, opacity .25s ease, margin .3s ease; display: grid; gap: 4px; font-size: 0.8rem; }
+.cu-tile.open .ad-more { max-height: 90px; opacity: 1; margin-top: 8px; }
+@media (prefers-reduced-motion: reduce) { .ad-more { transition: none; } }
+.ad-pop { position: fixed; inset: 0; background: rgba(0,0,0,.5); display: flex; align-items: center; justify-content: center; z-index: 9999; padding: 20px; }
+.ad-popbox { background: var(--surface); color: var(--ink); border-radius: 16px; padding: 16px; width: min(320px, 100%); display: grid; gap: 10px; box-shadow: 0 10px 40px rgba(0,0,0,.4); border: 1px solid rgba(128,128,128,.4); }
+.ad-list { margin-top: 10px; max-height: 340px; overflow: auto; font-size: 0.8rem; }
+.ad-list b { display: block; margin-bottom: 4px; }
+.cu-tile.tap { cursor: pointer; }
+.ad-list .rep-bar { display: block; padding: 6px 0; border-bottom: 1px solid rgba(128,128,128,.25); }
+.ad-list .rep-bar .sub { display: block; margin-top: 1px; }
 .ad-g { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
 .ad-g .cu-tile { min-width: 0; }
 .ad-up-row input[type="file"] { display: none; }
@@ -5625,7 +5639,7 @@ input[type="date"] { box-sizing: border-box; max-width: 100%; min-width: 0; }
 // App version and "new version available" notice (standalone page only). The page checks its own address for a newer build.
 (function () {
   if (window.claude && window.claude.use) return;
-  var VAVI_APP_VERSION="16 Dec 2026, 09:04"; window.VaviAppVersion = VAVI_APP_VERSION;
+  var VAVI_APP_VERSION="16 Dec 2026, 09:29"; window.VaviAppVersion = VAVI_APP_VERSION;
   function $(id) { return document.getElementById(id); }
   function el(tag, cls, text) { var n = document.createElement(tag); if (cls) n.className = cls; if (text !== undefined) n.textContent = text; return n; }
   var banner = $("upd-banner"), host = $("ver-card"), lastCheck = 0, newVer = "", showVn = function () {};
@@ -6871,7 +6885,7 @@ if (typeof module !== 'undefined' && module.exports) module.exports = api; else 
 (function () {
   var host = document.getElementById("health-card"), SH = window.VaviSheet;
   if (!host || !SH) return;
-  var EXPECT = "16 Dec 2026, 09:04", KEY = "vavi_health"; window.VaviExpect = EXPECT;
+  var EXPECT = "16 Dec 2026, 09:29", KEY = "vavi_health"; window.VaviExpect = EXPECT;
   function el(t, c, x) { var e = document.createElement(t); if (c) e.className = c; if (x != null) e.textContent = x; return e; }
   var MN = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
   function monthName(m) { var x = /^(\d{4})-(\d{2})/.exec(String(m || "")); return x ? MN[+x[2] - 1] + " " + x[1] : String(m || ""); }
@@ -7490,18 +7504,30 @@ if (typeof module !== 'undefined' && module.exports) module.exports = api; else 
       top.appendChild(tile2(String(m.adOrders), "Ad orders received", (m.adShare === null ? "–" : Math.round(m.adShare * 100)) + "% of " + nf.format(m.totalOrders) + " orders"));
       fb.appendChild(top);
       fb.appendChild(el("hr", "ad-hr"));
-      var settled = m.delivered, shipped = m.delivered + m.returned, tot = m.adOrders;
-      var four = el("div", "ad-g");
-      four.appendChild(tile2(String(settled), "Settled", pct(settled, tot) + " of ad orders"));
-      four.appendChild(tile2(full ? String(m.unsettled) : "–", "Unsettled", full ? pct(m.unsettled, tot) + " of ad orders" : ""));
-      four.appendChild(tile2(full ? String(m.adCancelled) : "–", "Cancelled", full ? pct(m.adCancelled, tot) + " cancelled" : ""));
-      four.appendChild(tile2(String(m.returned), "Returned", pct(m.returned, shipped) + " returned"));
-      fb.appendChild(four);
+      var tot = m.adOrders, shipped = m.delivered + m.returned;
+      var settled = full ? Math.max(0, tot - m.adCancelled - m.unsettled) : tot;
+      var two = el("div", "ad-g");
+      two.appendChild(tile2(String(settled), "Settled", pct(settled, tot) + " of ad orders"));
+      two.appendChild(tile2(full ? String(m.unsettled) : "\u2013", "Unsettled", full ? pct(m.unsettled, tot) + " of ad orders" : ""));
+      fb.appendChild(two);
+      var three = el("div", "ad-g3");
+      three.appendChild(tile2(String(m.delivered), "Delivered", pct(m.delivered, tot)));
+      var tR = tile2(String(m.returned), "Returned \u25BE", pct(m.returned, shipped));
+      tR.classList.add("tap"); tR.tabIndex = 0; tR.setAttribute("role", "button"); tR.setAttribute("aria-expanded", "false");
+      var more = el("div", "ad-more");
+      var r1 = el("div", "ad-mrow"); r1.appendChild(el("span", "", "Returned by customer")); r1.appendChild(el("b", "", nf.format(m.returnedReturn || 0))); more.appendChild(r1);
+      var r2 = el("div", "ad-mrow"); r2.appendChild(el("span", "", "RTO (not delivered)")); r2.appendChild(el("b", "", nf.format(m.returnedRto || 0))); more.appendChild(r2);
+      tR.appendChild(more);
+      function flip() { var o = tR.classList.toggle("open"); tR.setAttribute("aria-expanded", o ? "true" : "false"); tR.querySelector("span").textContent = o ? "Returned \u25B4" : "Returned \u25BE"; }
+      tR.addEventListener("click", flip); tR.addEventListener("keydown", function (e) { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); flip(); } });
+      three.appendChild(tR);
+      three.appendChild(tile2(full ? String(m.adCancelled) : "\u2013", "Cancelled", full ? pct(m.adCancelled, tot) : ""));
+      fb.appendChild(three);
+      function sg(x) { return (x < 0 ? "\u2212" : "") + rs(Math.abs(x)); }
       fb.appendChild(el("hr", "ad-hr"));
       var hasP = m.profitAfter !== null && m.profitAfter !== undefined, partP = hasP && m.profitOf && m.profitCovered < m.profitOf;
       var money = el("div", "ad-money");
       function mrow(l, v, cls) { var r = el("div", "ad-mrow" + (cls ? " " + cls : "")); r.appendChild(el("span", "", l)); r.appendChild(el("b", "", v)); money.appendChild(r); }
-      function sg(x) { return (x < 0 ? "\u2212" : "") + rs(Math.abs(x)); }
       mrow("Profit on settled orders", hasP ? sg(m.profitSettled) : "–");
       mrow("Return charges (" + m.returned + " returned)", hasP ? sg(m.returnCharges) : "–");
       mrow("Ad spend", m.spend ? sg(-m.spend) : "–");

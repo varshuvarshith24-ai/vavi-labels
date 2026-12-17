@@ -1035,7 +1035,7 @@ function customerHistory_(req, rowsIn) {
   return { ok: true, found: true, name: hit.name, address: hit.address, pincode: pin, conf: hit.conf, names: hit.names.length > 1 ? hit.names.slice(0, 5) : [], orders: hit.list.length, paid: st.paid + st.shipped, returned: st.returned, rto: st.rto, pending: st.pending, cancelled: st.cancelled, list: hit.list.slice(0, 80), paymentMonths: checked.months };
 }
 
-const SCRIPT_VERSION = '17 Dec 2026, 07:52';   // the app compares this with the version it expects (Settings > Health check)
+const SCRIPT_VERSION = '17 Dec 2026, 08:52';   // the app compares this with the version it expects (Settings > Health check)
 
 // One screen of "is everything in order": script version, saved payment months, size of the Orders tab, last backup
 function health_() {
@@ -1662,12 +1662,15 @@ function adSave_(req) {
     const sh = profitTab_(AD_LINES_SHEET, 'Every order line of the Meesho payment files you read, with its ad flag. Saved by the tool. Reading a file again replaces the same orders.', AD_LINES_HEAD);
     [9, 10].forEach(function (cn) { try { const hc = sh.getRange(FIRST_ROW - 1, cn); if (!String(hc.getValue() || '').trim()) hc.setValue(AD_LINES_HEAD[cn - 1]).setFontWeight('bold').setBackground('#222222').setFontColor('#ffffff'); } catch (e) {} });   // older tabs get the new titles
     const have = profitRead_(sh, AD_LINES_HEAD.length), idx = {};
-    have.forEach(function (v, i) { idx[String(v[0]).trim()] = i; });
+    // one row per order AND payment date: a later adjustment line never replaces the first payment, re-reading a file replaces the same lines
+    const lk = function (no, pd) { return String(no).trim() + '|' + adDay_(pd); };
+    have.forEach(function (v, i) { idx[lk(v[0], v[6])] = i; });
     lines.forEach(function (l) {
       const no = String(l[0] == null ? '' : l[0]).trim(); if (!no) return;
       const row = [no, adDay_(l[1]), String(l[2] == null ? '' : l[2]).trim(), String(l[3] == null ? '' : l[3]).trim(), Number(l[4]) || 0, l[5] ? 'Ad order' : '', adDay_(l[6]), saved, l.length > 7 ? Number(l[7]) || 0 : '', l.length > 8 ? Number(l[8]) || 0 : ''];   // sale and the affiliate (influencer) fee Meesho took at settlement
-      if (idx[no] === undefined) { idx[no] = have.length; have.push(row); nl++; }
-      else if (adDay_(have[idx[no]][6]) <= row[6]) { have[idx[no]] = row; nl++; }   // an older file never undoes a newer payment
+      const k = lk(no, l[6]);
+      if (idx[k] === undefined) { idx[k] = have.length; have.push(row); nl++; }
+      else { have[idx[k]] = row; nl++; }
     });
     profitWrite_(sh, AD_LINES_HEAD, have);
   }
@@ -1686,6 +1689,8 @@ function adSave_(req) {
   }
   return { lines: nl, spend: ns };
 }
+// finished with nothing to pay: Meesho sends no payment line for a completed RTO / return, so it is not waiting for money
+function adClosed_(st) { return /^(RTO_COMPLETE|RETURNED|RETURN_COMPLETE|RETURN_COMPLETED)$/.test(String(st || '').trim().toUpperCase()); }
 function adOutcome_(status) {
   const s = String(status || '').toLowerCase();
   if (s.indexOf('deliver') === 0) return 'd';
@@ -1708,7 +1713,7 @@ function unsGet_() {
   const M = {}; let total = 0, through = '';
   info.forEach(function (v) {
     const no = String(v[0]).trim(), od = adDay_(v[1]), st = String(v[4] || '').trim().toUpperCase();
-    if (!no || !od || !st || st === 'CANCELLED' || paid[no]) return;
+    if (!no || !od || !st || st === 'CANCELLED' || adClosed_(st) || paid[no]) return;
     const m = od.slice(0, 7), g = M[m] || (M[m] = { month: m, ids: [], ad: 0 });
     const ad = String(v[6]).trim() === 'Ad order' ? 1 : 0;
     g.ids.push([no, od, ad]); g.ad += ad; total++;
@@ -1730,7 +1735,17 @@ function adGet_() {
     profitRead_(sh, LINES_HEAD.length).forEach(function (v) { const no = String(v[0]).trim(); if (no) profit[no] = (profit[no] || 0) + (Number(v[12]) || 0); });
   });
   const pay = {};
-  lines.forEach(function (v) { const no = String(v[0]).trim(); if (no) pay[no] = { od: adDay_(v[1]), sku: String(v[2] || '').trim(), o: adOutcome_(v[3]), settle: Number(v[4]) || 0, st: String(v[3] || '').trim().toUpperCase(), ad: String(v[5]).trim() !== '' }; });
+  // an order can have several payment lines (the payment, later an adjustment): money adds up, the real status (not blank) wins
+  lines.slice().sort(function (a, b) { const x = adDay_(a[6]), y = adDay_(b[6]); return x < y ? -1 : x > y ? 1 : 0; }).forEach(function (v) {
+    const no = String(v[0]).trim(); if (!no) return;
+    const st = String(v[3] || '').trim().toUpperCase(), p = pay[no];
+    if (!p) { pay[no] = { od: adDay_(v[1]), sku: String(v[2] || '').trim(), o: adOutcome_(v[3]), settle: Number(v[4]) || 0, st: st, ad: String(v[5]).trim() !== '' }; return; }
+    p.settle += Number(v[4]) || 0;
+    if (st) { p.st = st; p.o = adOutcome_(v[3]); }
+    if (String(v[5]).trim() !== '') p.ad = true;
+    if (!p.od) p.od = adDay_(v[1]);
+    if (!p.sku) p.sku = String(v[2] || '').trim();
+  });
   // a month uses the whole Orders file (all orders, cancelled ones too) once that file was read with the ad flag; otherwise only the payment lines
   const flagged = {};
   info.forEach(function (v) { const od = adDay_(v[1]); if (od && String(v[6]).trim()) flagged[od.slice(0, 7)] = 1; });
@@ -1740,7 +1755,8 @@ function adGet_() {
     const no = String(v[0]).trim(), od = adDay_(v[1]); if (!no || !od) return;
     const m = od.slice(0, 7); if (!flagged[m]) return;
     const p = pay[no], io = infoOutcome(v[4]);
-    recs[no] = { m: m, ad: String(v[6]).trim() === 'Ad order', o: io === 'c' ? 'c' : (p ? p.o : io), sku: String(v[2] || '').trim() || (p ? p.sku : ''), od: od, st: String(v[4] || '').trim().toUpperCase() };
+    recs[no] = { m: m, ad: String(v[6]).trim() === 'Ad order', o: io === 'c' ? 'c' : (p ? (p.o === 'p' ? io : p.o) : io),   // a payment line with no status (fee-only line) takes the Orders file status
+     sku: String(v[2] || '').trim() || (p ? p.sku : ''), od: od, st: String(v[4] || '').trim().toUpperCase() };
   });
   Object.keys(pay).forEach(function (no) { if (recs[no] || !pay[no].od) return; recs[no] = { m: pay[no].od.slice(0, 7), ad: pay[no].ad, o: pay[no].o, sku: pay[no].sku, od: pay[no].od }; });
   const M = {};
@@ -1750,7 +1766,7 @@ function adGet_() {
     const x = recs[no]; if (x.od > through) through = x.od;
     const g = get(x.m), t = x.ad ? g.ad : g.org; t.n++; t[x.o]++;
     if (pay[no]) g.pl++;
-    if (x.ad && x.o !== 'c' && x.st && !pay[no] && profit[no] === undefined) g.uns.push({ no: no, od: x.od, sku: x.sku, st: x.st });   // placed, not cancelled, no payment line yet
+    if (x.ad && x.o !== 'c' && x.st && !adClosed_(x.st) && !pay[no] && profit[no] === undefined) g.uns.push({ no: no, od: x.od, sku: x.sku, st: x.st });   // placed, not cancelled, no payment line yet
     if (x.ad && x.o === 'r') { const st = String((pay[no] && pay[no].st) || x.st || '').toUpperCase(); if (st.indexOf('RTO') === 0) g.rto++; else g.ret++; }
     if (x.ad) {
       if (pay[no]) t.settle += pay[no].settle;

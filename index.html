@@ -2425,7 +2425,13 @@ i.im-l0 { display: inline-block; width: 14px; height: 14px; border-radius: 3px; 
 .ad-g3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-top: 8px; }
 .ad-g3 .cu-tile { min-width: 0; padding-left: 8px; padding-right: 8px; }
 .ad-g3 .cu-tile b { font-size: 1.15rem; }
-.ad-g3 .cu-tile.open { grid-column: 1 / -1; order: 3; }
+.ad-g3 .cu-tile.open, .ad-g .cu-tile.open { grid-column: 1 / -1; order: 3; }
+.ad-more.ids { font-size: 0.78rem; line-height: 1.6; overflow: auto; font-family: var(--font-mono, monospace); }
+.cu-tile.open .ad-more.ids { max-height: 260px; }
+.uns-row { display: flex; justify-content: space-between; gap: 10px; padding: 5px 0; border-bottom: 1px solid rgba(128,128,128,.25); font-size: 0.82rem; }
+.uns-row span:first-child { font-family: var(--font-mono, monospace); word-break: break-all; }
+.uns-row .sub { white-space: nowrap; }
+.uns-ad { display: inline-block; margin-left: 6px; padding: 0 6px; border: 1px solid currentColor; border-radius: 999px; font-size: 0.65rem; opacity: .75; font-family: var(--font-body, sans-serif); }
 .ad-more { max-height: 0; overflow: hidden; opacity: 0; transition: max-height .3s ease, opacity .25s ease, margin .3s ease; display: grid; gap: 4px; font-size: 0.8rem; }
 .cu-tile.open .ad-more { max-height: 90px; opacity: 1; margin-top: 8px; }
 @media (prefers-reduced-motion: reduce) { .ad-more { transition: none; } }
@@ -2800,6 +2806,7 @@ input[type="date"] { box-sizing: border-box; max-width: 100%; min-width: 0; }
   <section id="theme-view" class="stack" hidden><div id="theme-body" class="stack"></div></section>
   <section id="sku-view" class="stack" hidden><div id="sku-body" class="stack"></div></section>
   <section id="ad-view" class="stack" hidden><div class="card"><div class="rep-bar"><h2 style="margin:0">Marketing</h2><span class="ad-tools"><select id="ad-month" aria-label="Month"></select><button class="btn ghost sm" id="ad-refresh" type="button">Refresh</button></span></div><div class="seg" id="ad-mode" role="group" aria-label="Show"><button type="button" data-v="ads">Ad analysis</button><button type="button" data-v="inf">Influencer marketing</button></div><p class="sub" id="ad-sub"></p></div><details class="card" id="ad-up"><summary><h2 id="ad-up-h" style="margin:0">Files and status</h2></summary><div class="ad-up-row"><label class="btn ghost sm" id="ad-pf-pick"><span>Add payment file</span><input id="ad-pf" type="file" accept=".zip,.xlsx"></label><label class="btn ghost sm" id="ad-of-pick"><span>Add Orders file</span><input id="ad-of" type="file" accept=".csv,text/csv"></label></div><div id="ad-pfmsg" class="msg" role="status" aria-live="polite"></div><div id="ad-ofmsg" class="msg" role="status" aria-live="polite"></div><div id="ad-issues" class="ad-issues"></div></details><div id="ad-body" class="stack"></div></section>
+  <section id="uns-view" class="stack" hidden><div class="card"><div class="rep-bar"><h2 style="margin:0">Unsettled orders</h2><button class="btn ghost sm" id="uns-refresh" type="button">Refresh</button></div><p class="sub" id="uns-sub"></p><div id="uns-top" class="ad-g"></div></div><div id="uns-body" class="stack"></div></section>
   <div id="tip" role="status" hidden></div>
 </main>
 
@@ -3771,13 +3778,13 @@ input[type="date"] { box-sizing: border-box; max-width: 100%; min-width: 0; }
   window.VaviSheet = { call: call, connected: connected, log: function () { try { return JSON.parse(lsGet(LS_LOG) || "[]"); } catch (e) { return []; } } };
 
   /* -------------------------------------------------------------- tabs/views */
-  var views = { labels: $("view-labels"), dash: $("view-dash"), cust: $("cust-view"), ad: $("ad-view"), set: $("sheet-settings"), skus: $("sku-view"), theme: $("theme-view"), profit: $("view-profit"), search: $("search-view"), home: $("view-home"), fraud: $("fraud-view"), sku: $("ska-view") };
+  var views = { labels: $("view-labels"), dash: $("view-dash"), cust: $("cust-view"), ad: $("ad-view"), uns: $("uns-view"), set: $("sheet-settings"), skus: $("sku-view"), theme: $("theme-view"), profit: $("view-profit"), search: $("search-view"), home: $("view-home"), fraud: $("fraud-view"), sku: $("ska-view") };
   if ($("dash-cust-btn")) $("dash-cust-btn").addEventListener("click", function () { show("cust"); });
   var tabs = { labels: $("tab-labels"), dash: $("tab-dash"), profit: $("tab-profit"), set: $("tab-set"), search: $("tab-search") };
   tabs.set.hidden = false; tabs.profit.hidden = false; tabs.search.hidden = false;   // the old tab row stays hidden: the Home page replaces it
   var lastView = "labels", curView = "labels";
   function layout() { return lsGet("vavi_layout") === "default" ? "default" : "tiles"; }
-  var BACKPAGES = { labels: 1, dash: 1, profit: 1, fraud: 1, search: 1, sku: 1, cust: 1, ad: 1 };
+  var BACKPAGES = { labels: 1, dash: 1, profit: 1, fraud: 1, search: 1, sku: 1, cust: 1, ad: 1, uns: 1 };
   function chrome(name) {
     var tiles = layout() === "tiles";
     $("tabs").hidden = tiles;
@@ -3789,6 +3796,7 @@ input[type="date"] { box-sizing: border-box; max-width: 100%; min-width: 0; }
     if (name === "home" && layout() !== "tiles") name = "labels";
     if (name === "fraud" && layout() !== "tiles") name = "set";
     if (name === "ad" && layout() !== "tiles") name = "profit";
+    if (name === "uns" && layout() !== "tiles") name = "dash";
     if (name === "sku" && layout() !== "tiles") name = "dash";   // the old layout has no Home page to come back to   // the old layout keeps Report fraud in Settings
     if (name !== "set" && name !== "skus" && name !== "theme" && name !== "search") lastView = name;
     curView = name;
@@ -3803,6 +3811,7 @@ input[type="date"] { box-sizing: border-box; max-width: 100%; min-width: 0; }
     if (name === "sku") window.dispatchEvent(new CustomEvent("vavi:sku"));
     if (name === "cust") window.dispatchEvent(new CustomEvent("vavi:cust"));
     if (name === "ad") window.dispatchEvent(new CustomEvent("vavi:ad"));
+    if (name === "uns") window.dispatchEvent(new CustomEvent("vavi:uns"));
     if (name === "set") { $("set-url").value = lsGet(LS_URL); $("set-key").value = lsGet(LS_KEY); }
     window.scrollTo(0, 0);
   }
@@ -4370,6 +4379,7 @@ input[type="date"] { box-sizing: border-box; max-width: 100%; min-width: 0; }
     cust: { name: "Customers", sub: "Summary, repeat, returners", go: "cust", ic: G('<circle cx="9" cy="8" r="3.2"/><path d="M3 20c0-3.5 2.7-6 6-6s6 2.5 6 6"/><path d="M16 5.2a3 3 0 0 1 0 5.6M18 14.3c1.8.7 3 2.6 3 5.7"/>') },
     sku: { name: "SKU analysis", sub: "Categories, states, months", go: "sku", ic: G('<path d="M3 3v18h18"/><path d="M7 15l4-5 3 3 5-7"/>') },
     ad: { name: "Marketing", sub: "Ads and influencers by month", go: "ad", ic: G('<path d="M3 11v3l12 5V6L3 11z"/><path d="M15 9.5a3 3 0 0 1 0 5M6 14.5l1.5 5h2.4l-1.2-4"/>') },
+    uns: { name: "Unsettled", sub: "Orders not paid yet, by month", go: "uns", ic: G('<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>') },
     skus: { name: "Manage SKUs", sub: "Categories and order", go: "skus", ic: G('<path d="M21 16V8l-9-5-9 5v8l9 5 9-5z"/><path d="M3.3 7L12 12l8.7-5M12 22V12"/>') }
   };
   var HOME_DEF = { tiles: ["labels", "dash", "profit", "fraud"], today: { couriers: true, value: true, week: true, bars: true } };
@@ -4381,6 +4391,7 @@ input[type="date"] { box-sizing: border-box; max-width: 100%; min-width: 0; }
     if (!lsGet("vavi_cust_tile")) { lsSet("vavi_cust_tile", "1"); if (out.tiles.indexOf("cust") < 0) { var di = out.tiles.indexOf("dash"); out.tiles.splice(di < 0 ? out.tiles.length : di + 1, 0, "cust"); lsSet("vavi_home", JSON.stringify({ tiles: out.tiles, today: out.today })); } }   // the Customers tile is added once, next to the Dashboard
     if (!lsGet("vavi_sku_tile")) { lsSet("vavi_sku_tile", "1"); if (out.tiles.indexOf("sku") < 0) { out.tiles.push("sku"); lsSet("vavi_home", JSON.stringify({ tiles: out.tiles, today: out.today })); } }   // the SKU analysis tile is added once; the pencil can hide it
     if (!lsGet("vavi_ad_tile")) { lsSet("vavi_ad_tile", "1"); if (out.tiles.indexOf("ad") < 0) { out.tiles.push("ad"); lsSet("vavi_home", JSON.stringify({ tiles: out.tiles, today: out.today })); } }   // the Ad analysis tile is added once; the pencil can hide it
+    if (!lsGet("vavi_uns_tile")) { lsSet("vavi_uns_tile", "1"); if (out.tiles.indexOf("uns") < 0) { out.tiles.push("uns"); lsSet("vavi_home", JSON.stringify({ tiles: out.tiles, today: out.today })); } }   // the Unsettled tile is added once; the pencil can hide it
     return out;
   }
   function setHome(c) { lsSet("vavi_home", JSON.stringify(c)); }
@@ -5639,7 +5650,7 @@ input[type="date"] { box-sizing: border-box; max-width: 100%; min-width: 0; }
 // App version and "new version available" notice (standalone page only). The page checks its own address for a newer build.
 (function () {
   if (window.claude && window.claude.use) return;
-  var VAVI_APP_VERSION="16 Dec 2026, 09:29"; window.VaviAppVersion = VAVI_APP_VERSION;
+  var VAVI_APP_VERSION="17 Dec 2026, 07:52"; window.VaviAppVersion = VAVI_APP_VERSION;
   function $(id) { return document.getElementById(id); }
   function el(tag, cls, text) { var n = document.createElement(tag); if (cls) n.className = cls; if (text !== undefined) n.textContent = text; return n; }
   var banner = $("upd-banner"), host = $("ver-card"), lastCheck = 0, newVer = "", showVn = function () {};
@@ -5699,7 +5710,7 @@ input[type="date"] { box-sizing: border-box; max-width: 100%; min-width: 0; }
   if (!host || !L) return;
   function el(tag, cls, text) { var n = document.createElement(tag); if (cls) n.className = cls; if (text !== undefined) n.textContent = text; return n; }
   var editing = false, full = null, msg = "";
-  var ALL = ["labels", "dash", "profit", "fraud", "search", "cust", "sku", "ad", "skus"];
+  var ALL = ["labels", "dash", "profit", "fraud", "search", "cust", "sku", "ad", "uns", "skus"];
   var TODAY = [["couriers", "Courier split (Delhivery, Xpress Bees)"], ["value", "Order value, COD and Prepaid"], ["week", "7-day average and best day"], ["bars", "Small bar chart of the last 7 days"]];
   var PENCIL = '<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 20h4L19 9l-4-4L4 16v4z"/><path d="M13.5 6.5l4 4"/></svg>';
   function fullList() { var v = L.getHome().tiles; return v.concat(ALL.filter(function (k) { return v.indexOf(k) < 0; })); }
@@ -6885,7 +6896,7 @@ if (typeof module !== 'undefined' && module.exports) module.exports = api; else 
 (function () {
   var host = document.getElementById("health-card"), SH = window.VaviSheet;
   if (!host || !SH) return;
-  var EXPECT = "16 Dec 2026, 09:29", KEY = "vavi_health"; window.VaviExpect = EXPECT;
+  var EXPECT = "17 Dec 2026, 07:52", KEY = "vavi_health"; window.VaviExpect = EXPECT;
   function el(t, c, x) { var e = document.createElement(t); if (c) e.className = c; if (x != null) e.textContent = x; return e; }
   var MN = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
   function monthName(m) { var x = /^(\d{4})-(\d{2})/.exec(String(m || "")); return x ? MN[+x[2] - 1] + " " + x[1] : String(m || ""); }
@@ -7195,7 +7206,7 @@ if (typeof module !== 'undefined' && module.exports) module.exports = api; else 
   if (range === "pick") range = "custom";
   if (["today", "yesterday", "7", "30", "custom"].indexOf(range) < 0) range = "today";
   if (["all", "new", "repeat", "multi", "warn"].indexOf(kind) < 0) kind = "all";
-  var data = null, at = 0, busy = false, shown = 40, frauds = [], rows = [], fbNote = "", fbData = null, again = false;
+  var data = null, at = 0, busy = false, shown = 40, frauds = [], rows = [], fbNote = "", fbData = null, again = false, busyAt = 0, gen = 0, wd = 0, rt = 0;
   try { var tg = JSON.parse(ls("vavi_daycust_tags") || "null"); if (tg && tg.frauds) frauds = tg.frauds; } catch (e) {}
 
   function period() {
@@ -7303,14 +7314,23 @@ if (typeof module !== 'undefined' && module.exports) module.exports = api; else 
         else if (range === "today") useFallback("Showing ", " while today is checked");   // a new day has no copy yet: show the latest saved day at once
       } catch (e) {}
     }
+    if (busy && Date.now() - busyAt > 60000) { busy = false; }   // a call that froze (phone slept) must never block the page
     if (busy) { again = true; if (!data) host.textContent = "Loading …"; return; }
-    busy = true; btn.disabled = true; btn.textContent = "Updating …";
+    busy = true; busyAt = Date.now(); var myGen = ++gen; btn.disabled = true; btn.textContent = "Updating …";
+    function release(msg) {
+      if (myGen !== gen || !busy) return;
+      busy = false; btn.disabled = false; btn.textContent = "Refresh"; tiles.classList.remove("vdim"); host.classList.remove("vdim");
+      if (msg) { if (!data) host.textContent = ""; sub.textContent = msg; }
+    }
+    clearTimeout(wd); wd = setTimeout(function () { release("Slow connection - showing the saved copy. Trying again."); clearTimeout(rt); rt = setTimeout(function () { if (card.open && !busy) load(true); }, 15000); }, 70000);
     if (!data) { host.textContent = "Loading …"; tiles.textContent = ""; kindBox.textContent = ""; }
     else if ((data.from !== p[0] || data.to !== p[1]) && !fbNote) { tiles.classList.add("vdim"); host.classList.add("vdim"); sub.textContent = "Updating …"; }   // the numbers stay on screen, dimmed, until the new period arrives
+    SH.call("fraud_list", null, { tries: 1 }).then(function (f) { if (f) { frauds = f.frauds || []; lsSet("vavi_daycust_tags", JSON.stringify({ frauds: frauds })); if (data) { build(); render(); } } }).catch(function () {});
     Promise.all([
       SH.call("new_repeat", { from: p[0], to: p[1] }, { tries: 2 }),
-      SH.call("fraud_list", null, { tries: 2 }).catch(function () { return null; })
+      Promise.resolve(null)
     ]).then(function (r) {
+      if (myGen !== gen) return;
       if (!r[0] || !r[0].customers) throw new Error("The sheet script needs the new version (paste it and deploy a new version).");
       var got = r[0]; at = Date.now(); lsSet(k, JSON.stringify({ data: got, at: at }));
       if (fbData && range === "today" && !(got.customers || []).length) { data = fbData.data; at = fbData.at; fbNote = "No orders sent today yet · showing " + dmy(fbData.data.from); }
@@ -7319,8 +7339,8 @@ if (typeof module !== 'undefined' && module.exports) module.exports = api; else 
       if (r[1]) { frauds = r[1].frauds || []; lsSet("vavi_daycust_tags", JSON.stringify({ frauds: frauds })); }
       try { var ks = []; for (var i = 0; i < localStorage.length; i++) { var kk = localStorage.key(i); if (kk && kk.indexOf("vavi_nr_2") === 0) ks.push(kk); } ks.sort().reverse().slice(6).forEach(function (x) { localStorage.removeItem(x); }); } catch (e) {}
       build(); render();
-    }).catch(function (e) { if (!data) host.textContent = ""; sub.textContent = e.message + " Tap Refresh to try again."; })
-      .then(function () { busy = false; btn.disabled = false; btn.textContent = "Refresh"; tiles.classList.remove("vdim"); host.classList.remove("vdim"); if (again) { again = false; load(false); } });
+    }).catch(function (e) { if (myGen !== gen) return; if (!data) host.textContent = ""; sub.textContent = e.message + " Tap Refresh to try again."; })
+      .then(function () { clearTimeout(wd); if (myGen === gen) { busy = false; btn.disabled = false; btn.textContent = "Refresh"; tiles.classList.remove("vdim"); host.classList.remove("vdim"); if (again) { again = false; load(false); } } });
   }
   // called after Send to Sheet: today's list is saved on the phone, so opening the card is instant
   window.VaviNrStore = function (r) {
@@ -7336,12 +7356,13 @@ if (typeof module !== 'undefined' && module.exports) module.exports = api; else 
     return SH.call("new_repeat", { from: t, to: t }, { tries: 2 }).then(function (r) { if (!r || !r.customers) throw new Error("not ready"); window.VaviNrStore(r); });
   };
   document.addEventListener("visibilitychange", function () { if (!document.hidden && card.open && ls("vavi_cu_dirty") === "1") load(true); });
+  document.addEventListener("visibilitychange", function () { if (!document.hidden && busy && Date.now() - busyAt > 60000) { busy = false; gen++; btn.disabled = false; btn.textContent = "Refresh"; tiles.classList.remove("vdim"); host.classList.remove("vdim"); if (card.open) load(true); } });
   // quiet warm-up: when the app opens (or comes back), today's list is fetched behind the scenes so the card opens instantly
   function warm() {
     if (!SH.connected() || busy || card.open) return;
     var t = ago(0), sv = null; try { sv = JSON.parse(ls("vavi_nr_" + t + "_" + t) || "null"); } catch (e) {}
     if (sv && sv.at > (Number(ls("vavi_cu_stale")) || 0) && Date.now() - sv.at < 600000) return;
-    busy = true; window.VaviCuRefresh().catch(function () {}).then(function () { busy = false; });
+    busy = true; busyAt = Date.now(); var wg = ++gen; window.VaviCuRefresh().catch(function () {}).then(function () { if (wg === gen) busy = false; });
   }
   setTimeout(warm, 4000);
   document.addEventListener("visibilitychange", function () { if (!document.hidden) setTimeout(warm, 1500); });
@@ -7508,7 +7529,18 @@ if (typeof module !== 'undefined' && module.exports) module.exports = api; else 
       var settled = full ? Math.max(0, tot - m.adCancelled - m.unsettled) : tot;
       var two = el("div", "ad-g");
       two.appendChild(tile2(String(settled), "Settled", pct(settled, tot) + " of ad orders"));
-      two.appendChild(tile2(full ? String(m.unsettled) : "\u2013", "Unsettled", full ? pct(m.unsettled, tot) + " of ad orders" : ""));
+      var tU = tile2(full ? String(m.unsettled) : "\u2013", full && m.unsettled ? "Unsettled \u25BE" : "Unsettled", full ? pct(m.unsettled, tot) + " of ad orders" : "");
+      if (full && m.unsettled) {
+        tU.classList.add("tap"); tU.tabIndex = 0; tU.setAttribute("role", "button"); tU.setAttribute("aria-expanded", "false");
+        var ids = el("div", "ad-more ids");
+        (m.unsIds || []).forEach(function (id) { ids.appendChild(el("div", "", id)); });
+        if (!(m.unsIds || []).length) ids.appendChild(el("div", "", "Update the sheet script, then press Refresh."));
+        else if (m.unsettled > m.unsIds.length) ids.appendChild(el("div", "sub", "Oldest " + m.unsIds.length + " shown"));
+        tU.appendChild(ids);
+        var flipU = function () { var o = tU.classList.toggle("open"); tU.setAttribute("aria-expanded", o ? "true" : "false"); tU.querySelector("span").textContent = o ? "Unsettled \u25B4" : "Unsettled \u25BE"; };
+        tU.addEventListener("click", flipU); tU.addEventListener("keydown", function (e) { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); flipU(); } });
+      }
+      two.appendChild(tU);
       fb.appendChild(two);
       var three = el("div", "ad-g3");
       three.appendChild(tile2(String(m.delivered), "Delivered", pct(m.delivered, tot)));
@@ -7539,12 +7571,6 @@ if (typeof module !== 'undefined' && module.exports) module.exports = api; else 
       if (!hasP) notes.push("profit shows once the months these orders were paid in are saved in Settlements");
       else if (partP) notes.push("profit known for " + m.profitCovered + " of " + m.profitOf + " settled ad orders; save the other payment months in Settlements");
       if (notes.length) fb.appendChild(el("p", "sub vdim", notes.join(" · ")));
-      if (full && m.unsettledList && m.unsettledList.length) {
-        var ud = el("details", ""); ud.appendChild(el("summary", "", "Unsettled ad orders (" + m.unsettled + ")"));
-        m.unsettledList.forEach(function (u) { var row = el("div", "rep-bar"); row.appendChild(el("span", "", u.no)); row.appendChild(el("span", "sub", dshort(u.od) + " · " + u.sku + " · " + (STN[u.st] || u.st))); ud.appendChild(row); });
-        if (m.unsettled > m.unsettledList.length) ud.appendChild(el("p", "sub", "Showing the oldest " + m.unsettledList.length + "."));
-        fb.appendChild(ud);
-      }
       if (m.skus && m.skus.length) {
         fb.appendChild(el("h3", "", "SKUs from ads"));
         m.skus.forEach(function (s) {
@@ -7584,6 +7610,51 @@ if (typeof module !== 'undefined' && module.exports) module.exports = api; else 
   window.addEventListener("vavi:profit", function () { statusBox(); load(false); });
   window.VaviAd = { todo: function () { drawTodo(); loadHealth(); if (!data || Date.now() - at > 300000) load(false); }, refresh: function () { at = 0; if (busy) { setTimeout(function () { at = 0; load(true); }, 2500); return; } load(true); } };
   statusBox();
+})();
+/* Unsettled orders: every order placed, not cancelled and not paid yet, month by month (the saved copy shows first, then it updates) */
+(function () {
+  var view = document.getElementById("uns-view"); if (!view) return;
+  var body = document.getElementById("uns-body"), sub = document.getElementById("uns-sub"), top = document.getElementById("uns-top"), btn = document.getElementById("uns-refresh");
+  var KEY = "vavi_uns_cache", FROM = "2026-08", data = null, busy = false, at = 0, failN = 0;
+  var MN = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+  function el(t, c, x) { var n = document.createElement(t); if (c) n.className = c; if (x !== undefined) n.textContent = x; return n; }
+  function lsGet(k) { try { return localStorage.getItem(k); } catch (e) { return null; } }
+  function lsSet(k, v) { try { localStorage.setItem(k, v); } catch (e) {} }
+  function mname(m) { var p = String(m).split("-"); return (MN[Number(p[1]) - 1] || p[1]) + " " + p[0]; }
+  function dshort(d) { var p = String(d).split("-"); return p.length === 3 ? Number(p[2]) + " " + (MN[Number(p[1]) - 1] || "") : d; }
+  function cut(r) { if (r && r.months) { r.months = r.months.filter(function (m) { return m.month >= FROM; }); r.total = r.months.reduce(function (a, m) { return a + m.count; }, 0); } return r; }
+  try { var c = JSON.parse(lsGet(KEY) || "null"); if (c && c.months) { data = cut(c); data.fromCache = true; } } catch (e) {}
+  function days(od) { var t = Date.parse(od + "T00:00:00"); return isNaN(t) ? 0 : Math.max(0, Math.floor((Date.now() - t) / 86400000)); }
+  function render() {
+    body.textContent = ""; top.textContent = "";
+    if (!data) { body.appendChild(el("p", "sub", busy ? "Loading \u2026" : "Nothing loaded yet. Check the sheet connection in Settings.")); sub.textContent = ""; return; }
+    var ad = data.months.reduce(function (a, m) { return a + m.adCount; }, 0);
+    function tile(n, l) { var t = el("div", "cu-tile"); t.appendChild(el("b", "", String(n))); t.appendChild(el("span", "", l)); return t; }
+    top.appendChild(tile(data.total, "Unsettled orders")); top.appendChild(tile(ad, "of them ad orders"));
+    sub.textContent = (data.fromCache ? "Saved copy \u00b7 " : "Updated ") + (data.at || "") + " \u00b7 placed, not cancelled, no payment yet";
+    if (!data.months.length) { body.appendChild(el("p", "sub", "\u2713 Nothing unsettled.")); return; }
+    data.months.forEach(function (m, i) {
+      var d = el("details", "card fold"); if (i === 0) d.open = true;
+      var sm = el("summary", ""); sm.appendChild(el("h2", "", mname(m.month))); sm.appendChild(el("span", "sub", m.count + " orders" + (m.adCount ? " \u00b7 " + m.adCount + " ad" : ""))); d.appendChild(sm);
+      m.ids.forEach(function (u) { var row = el("div", "uns-row"); var a = el("span", "", u[0]); if (u[2]) a.appendChild(el("i", "uns-ad", "ad")); row.appendChild(a); row.appendChild(el("span", "sub", dshort(u[1]) + " \u00b7 " + days(u[1]) + "d")); d.appendChild(row); });
+      body.appendChild(d);
+    });
+  }
+  function load(force) {
+    var SH = window.VaviSheet; if (!SH || !SH.connected()) { render(); return; }
+    if (busy) return; if (!force && data && !data.fromCache && Date.now() - at < 120000) return;
+    busy = true; btn.textContent = "Updating \u2026"; if (!data) render();
+    SH.call("uns_get", {}, { tries: 3 }).then(function (r) {
+      failN = 0; lsSet(KEY, JSON.stringify(r)); data = cut(r); at = Date.now(); render();
+    }).catch(function () {
+      failN++; if (data) sub.textContent = "Saved copy \u00b7 " + (data.at || "") + " \u00b7 could not update, trying again \u2026"; else { body.textContent = ""; body.appendChild(el("p", "sub", "Could not load yet. Trying again \u2026")); }
+      if (failN < 5) setTimeout(function () { load(true); }, 12000 * failN);
+    }).then(function () { busy = false; btn.textContent = "Refresh"; });
+  }
+  window.VaviUns = { count: function () { return data ? data.total : null; } };
+  btn.addEventListener("click", function () { load(true); });
+  window.addEventListener("vavi:uns", function () { render(); load(false); });
+  render();
 })();
 </script>
 

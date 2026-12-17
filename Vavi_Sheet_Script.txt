@@ -86,6 +86,8 @@ function doPost(e) {
       const alock = LockService.getScriptLock();
       alock.waitLock(30000);
       try { out = Object.assign({ ok: true }, adSave_(req)); } finally { alock.releaseLock(); }
+    } else if (req.action === 'uns_get') {
+      out = Object.assign({ ok: true }, unsGet_());
     } else if (req.action === 'ad_get') {
       out = Object.assign({ ok: true }, adGet_());
     } else if (req.action === 'find') {
@@ -1033,7 +1035,7 @@ function customerHistory_(req, rowsIn) {
   return { ok: true, found: true, name: hit.name, address: hit.address, pincode: pin, conf: hit.conf, names: hit.names.length > 1 ? hit.names.slice(0, 5) : [], orders: hit.list.length, paid: st.paid + st.shipped, returned: st.returned, rto: st.rto, pending: st.pending, cancelled: st.cancelled, list: hit.list.slice(0, 80), paymentMonths: checked.months };
 }
 
-const SCRIPT_VERSION = '16 Dec 2026, 09:29';   // the app compares this with the version it expects (Settings > Health check)
+const SCRIPT_VERSION = '17 Dec 2026, 07:52';   // the app compares this with the version it expects (Settings > Health check)
 
 // One screen of "is everything in order": script version, saved payment months, size of the Orders tab, last backup
 function health_() {
@@ -1691,6 +1693,33 @@ function adOutcome_(status) {
   if (s.indexOf('cancel') === 0) return 'c';
   return 'p';   // blank, shipped, lost: not settled yet
 }
+// every order that was placed, is not cancelled and has no payment line yet, by the month it was placed (all orders, ad or not)
+function unsGet_() {
+  const ss = SpreadsheetApp.getActiveSpreadsheet();
+  const sl = ss.getSheetByName(AD_LINES_SHEET), si = ss.getSheetByName(INFO_SHEET);
+  const lines = sl ? profitRead_(sl, AD_LINES_HEAD.length) : [], info = si ? profitRead_(si, INFO_HEAD.length) : [];
+  const paid = {};
+  lines.forEach(function (v) { const no = String(v[0]).trim(); if (no) paid[no] = 1; });
+  // an order that appears in any month's full payment lines is settled too
+  ss.getSheets().forEach(function (sh) {
+    if (sh.getName().indexOf(LINES_PREFIX) !== 0) return;
+    profitRead_(sh, LINES_HEAD.length).forEach(function (v) { const no = String(v[0]).trim(); if (no) paid[no] = 1; });
+  });
+  const M = {}; let total = 0, through = '';
+  info.forEach(function (v) {
+    const no = String(v[0]).trim(), od = adDay_(v[1]), st = String(v[4] || '').trim().toUpperCase();
+    if (!no || !od || !st || st === 'CANCELLED' || paid[no]) return;
+    const m = od.slice(0, 7), g = M[m] || (M[m] = { month: m, ids: [], ad: 0 });
+    const ad = String(v[6]).trim() === 'Ad order' ? 1 : 0;
+    g.ids.push([no, od, ad]); g.ad += ad; total++;
+    if (od > through) through = od;
+  });
+  const months = Object.keys(M).sort().reverse().map(function (k) {
+    const g = M[k]; g.ids.sort(function (x, y) { return x[1] < y[1] ? -1 : x[1] > y[1] ? 1 : 0; });
+    return { month: k, count: g.ids.length, adCount: g.ad, ids: g.ids };
+  });
+  return { months: months, total: total, at: Utilities.formatDate(new Date(), tz_(), 'yyyy-MM-dd HH:mm') };
+}
 function adGet_() {
   const ss = SpreadsheetApp.getActiveSpreadsheet();
   const sl = ss.getSheetByName(AD_LINES_SHEET), sp = ss.getSheetByName(AD_SPEND_SHEET), si = ss.getSheetByName(INFO_SHEET);
@@ -1721,7 +1750,7 @@ function adGet_() {
     const x = recs[no]; if (x.od > through) through = x.od;
     const g = get(x.m), t = x.ad ? g.ad : g.org; t.n++; t[x.o]++;
     if (pay[no]) g.pl++;
-    if (x.ad && x.o !== 'c' && x.st && !pay[no]) g.uns.push({ no: no, od: x.od, sku: x.sku, st: x.st });   // placed, not cancelled, no payment line yet
+    if (x.ad && x.o !== 'c' && x.st && !pay[no] && profit[no] === undefined) g.uns.push({ no: no, od: x.od, sku: x.sku, st: x.st });   // placed, not cancelled, no payment line yet
     if (x.ad && x.o === 'r') { const st = String((pay[no] && pay[no].st) || x.st || '').toUpperCase(); if (st.indexOf('RTO') === 0) g.rto++; else g.ret++; }
     if (x.ad) {
       if (pay[no]) t.settle += pay[no].settle;
@@ -1736,7 +1765,7 @@ function adGet_() {
     const aClosed = a.d + a.r, oClosed = o.d + o.r, cov = Math.min(a.profitN, aClosed);
     return {
       month: k, basis: full ? 'orders' : 'payments', spend: r2(g.spend), spendRows: g.ads, payLines: g.pl,
-      unsettled: full ? g.uns.length : null, unsettledList: full ? g.uns.sort(function (x, y) { return x.od < y.od ? -1 : x.od > y.od ? 1 : 0; }).slice(0, 150) : [],
+      unsettled: full ? g.uns.length : null, unsIds: full ? g.uns.sort(function (x, y) { return x.od < y.od ? -1 : x.od > y.od ? 1 : 0; }).slice(0, 1500).map(function (x) { return x.no; }) : [],
       totalOrders: a.n + o.n, adOrders: a.n, adCancelled: a.c, otherOrders: o.n,
       adShare: a.n + o.n ? a.n / (a.n + o.n) : null,
       adCancelPct: full && a.n ? a.c / a.n * 100 : null, otherCancelPct: full && o.n ? o.c / o.n * 100 : null,

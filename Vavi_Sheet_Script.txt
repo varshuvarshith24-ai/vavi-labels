@@ -1035,7 +1035,7 @@ function customerHistory_(req, rowsIn) {
   return { ok: true, found: true, name: hit.name, address: hit.address, pincode: pin, conf: hit.conf, names: hit.names.length > 1 ? hit.names.slice(0, 5) : [], orders: hit.list.length, paid: st.paid + st.shipped, returned: st.returned, rto: st.rto, pending: st.pending, cancelled: st.cancelled, list: hit.list.slice(0, 80), paymentMonths: checked.months };
 }
 
-const SCRIPT_VERSION = '18 Dec 2026, 08:45';   // the app compares this with the version it expects (Settings > Health check)
+const SCRIPT_VERSION = '18 Dec 2026, 11:20';   // the app compares this with the version it expects (Settings > Health check)
 
 // One screen of "is everything in order": script version, saved payment months, size of the Orders tab, last backup
 function health_() {
@@ -1466,6 +1466,12 @@ function profitRead_(sh, width) {
   return sh.getRange(FIRST_ROW, 1, last - FIRST_ROW + 1, width).getValues().filter(function (v) { return String(v[0]).trim() !== ''; });
 }
 
+// only the order numbers (and one more column) of a big tab: much faster than reading every column
+function profitCol_(sh, col) {
+  const last = lastRowWithValue_(sh, 1);
+  if (last < FIRST_ROW) return [];
+  return sh.getRange(FIRST_ROW, col, last - FIRST_ROW + 1, 1).getValues();
+}
 function profitWrite_(sh, head, rows) {
   const max = sh.getMaxRows();
   if (max >= FIRST_ROW) sh.getRange(FIRST_ROW, 1, max - FIRST_ROW + 1, head.length).clearContent();
@@ -1708,7 +1714,7 @@ function unsGet_() {
   // an order that appears in any month's full payment lines is settled too
   ss.getSheets().forEach(function (sh) {
     if (sh.getName().indexOf(LINES_PREFIX) !== 0) return;
-    profitRead_(sh, LINES_HEAD.length).forEach(function (v) { const no = String(v[0]).trim(); if (no) paid[no] = 1; });
+    profitCol_(sh, 1).forEach(function (v) { const no = String(v[0]).trim(); if (no) paid[no] = 1; });
   });
   const M = {}; let total = 0, through = '';
   info.forEach(function (v) {
@@ -1732,7 +1738,8 @@ function adGet_() {
   const profit = {};
   ss.getSheets().forEach(function (sh) {
     if (sh.getName().indexOf(LINES_PREFIX) !== 0) return;
-    profitRead_(sh, LINES_HEAD.length).forEach(function (v) { const no = String(v[0]).trim(); if (no) profit[no] = (profit[no] || 0) + (Number(v[12]) || 0); });
+    const nos = profitCol_(sh, 1), amt = profitCol_(sh, 13);
+    nos.forEach(function (v, i) { const no = String(v[0]).trim(); if (no) profit[no] = (profit[no] || 0) + (Number(amt[i] && amt[i][0]) || 0); });
   });
   const pay = {};
   // an order can have several payment lines (the payment, later an adjustment): money adds up, the real status (not blank) wins

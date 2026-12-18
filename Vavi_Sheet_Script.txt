@@ -1035,7 +1035,7 @@ function customerHistory_(req, rowsIn) {
   return { ok: true, found: true, name: hit.name, address: hit.address, pincode: pin, conf: hit.conf, names: hit.names.length > 1 ? hit.names.slice(0, 5) : [], orders: hit.list.length, paid: st.paid + st.shipped, returned: st.returned, rto: st.rto, pending: st.pending, cancelled: st.cancelled, list: hit.list.slice(0, 80), paymentMonths: checked.months };
 }
 
-const SCRIPT_VERSION = '18 Dec 2026, 11:20';   // the app compares this with the version it expects (Settings > Health check)
+const SCRIPT_VERSION = '18 Dec 2026, 13:57';   // the app compares this with the version it expects (Settings > Health check)
 
 // One screen of "is everything in order": script version, saved payment months, size of the Orders tab, last backup
 function health_() {
@@ -2123,11 +2123,16 @@ function pinState_(pin) {
 
 /* ------------------------------------------------------------ sheet handling */
 
-function tz_() { return SpreadsheetApp.getActiveSpreadsheet().getSpreadsheetTimeZone(); }
+var TZ_MEMO_ = null;
+function tz_() { if (!TZ_MEMO_) TZ_MEMO_ = SpreadsheetApp.getActiveSpreadsheet().getSpreadsheetTimeZone(); return TZ_MEMO_; }
 
+var DK_MEMO_ = null;
 function dateKeyOf_(cell) {
   // duck-typed: "instanceof Date" fails for values handed back by Google's sheet service
-  if (cell && typeof cell === 'object' && typeof cell.getTime === 'function') return Utilities.formatDate(cell, tz_(), 'yyyy-MM-dd');
+  if (cell && typeof cell === 'object' && typeof cell.getTime === 'function') {   // the same few dates repeat thousands of times: format each only once
+    const ms = cell.getTime(); DK_MEMO_ = DK_MEMO_ || {};
+    return DK_MEMO_[ms] || (DK_MEMO_[ms] = Utilities.formatDate(cell, tz_(), 'yyyy-MM-dd'));
+  }
   if (typeof cell === 'number' && cell > 20000) return Utilities.formatDate(new Date(Math.round((cell - 25569) * 86400000) + 43200000), 'UTC', 'yyyy-MM-dd');
   const p = parseDmy_(cell);
   return p ? p.key : '';

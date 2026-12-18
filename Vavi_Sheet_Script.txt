@@ -1035,7 +1035,7 @@ function customerHistory_(req, rowsIn) {
   return { ok: true, found: true, name: hit.name, address: hit.address, pincode: pin, conf: hit.conf, names: hit.names.length > 1 ? hit.names.slice(0, 5) : [], orders: hit.list.length, paid: st.paid + st.shipped, returned: st.returned, rto: st.rto, pending: st.pending, cancelled: st.cancelled, list: hit.list.slice(0, 80), paymentMonths: checked.months };
 }
 
-const SCRIPT_VERSION = '18 Dec 2026, 07:57';   // the app compares this with the version it expects (Settings > Health check)
+const SCRIPT_VERSION = '18 Dec 2026, 08:45';   // the app compares this with the version it expects (Settings > Health check)
 
 // One screen of "is everything in order": script version, saved payment months, size of the Orders tab, last backup
 function health_() {
@@ -1736,7 +1736,7 @@ function adGet_() {
   });
   const pay = {};
   // an order can have several payment lines (the payment, later an adjustment): money adds up, the real status (not blank) wins
-  lines.slice().sort(function (a, b) { const x = adDay_(a[6]), y = adDay_(b[6]); return x < y ? -1 : x > y ? 1 : 0; }).forEach(function (v) {
+  lines.map(function (v, i) { return { k: adDay_(v[6]), i: i, v: v }; }).sort(function (a, b) { return a.k < b.k ? -1 : a.k > b.k ? 1 : a.i - b.i; }).map(function (x) { return x.v; }).forEach(function (v) {
     const no = String(v[0]).trim(); if (!no) return;
     const st = String(v[3] || '').trim().toUpperCase(), p = pay[no];
     if (!p) { pay[no] = { od: adDay_(v[1]), sku: String(v[2] || '').trim(), o: adOutcome_(v[3]), settle: Number(v[4]) || 0, st: st, ad: String(v[5]).trim() !== '' }; return; }

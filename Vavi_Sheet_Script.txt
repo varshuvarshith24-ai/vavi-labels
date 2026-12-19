@@ -82,10 +82,14 @@ function doPost(e) {
       const plock = LockService.getScriptLock();
       plock.waitLock(30000);
       try { out = profitSave_(req); statusCacheClear_(); } finally { plock.releaseLock(); }
+    } else if (req.action === 'pen_save') {
+      out = Object.assign({ ok: true }, penSave_(req));
     } else if (req.action === 'ad_save') {
       const alock = LockService.getScriptLock();
       alock.waitLock(30000);
       try { out = Object.assign({ ok: true }, adSave_(req)); } finally { alock.releaseLock(); }
+    } else if (req.action === 'map_get') {
+      out = Object.assign({ ok: true }, mapGet_(req));
     } else if (req.action === 'uns_get') {
       out = Object.assign({ ok: true }, unsGet_());
     } else if (req.action === 'ad_get') {
@@ -1035,7 +1039,7 @@ function customerHistory_(req, rowsIn) {
   return { ok: true, found: true, name: hit.name, address: hit.address, pincode: pin, conf: hit.conf, names: hit.names.length > 1 ? hit.names.slice(0, 5) : [], orders: hit.list.length, paid: st.paid + st.shipped, returned: st.returned, rto: st.rto, pending: st.pending, cancelled: st.cancelled, list: hit.list.slice(0, 80), paymentMonths: checked.months };
 }
 
-const SCRIPT_VERSION = '18 Dec 2026, 13:57';   // the app compares this with the version it expects (Settings > Health check)
+const SCRIPT_VERSION = '19 Dec 2026, 21:47';   // the app compares this with the version it expects (Settings > Health check)
 
 // One screen of "is everything in order": script version, saved payment months, size of the Orders tab, last backup
 function health_() {
@@ -1651,6 +1655,7 @@ function orderLinesTabs_() {
 // ---- Ad analysis. Meesho marks ad orders in the payment file ("Order source" = Ad order). Reading a payment file saves every
 // order line (tab "Ad Lines") and every ad deduction (tab "Ad Spend"). The analysis puts ads and orders in the SAME month:
 // an order counts in the month it was placed, ad cost counts in the month the ads ran. Saving a file again replaces, never doubles.
+const PEN_SHEET = 'Penalty Lines', PEN_HEAD = ['Sub Order No', 'Type', 'Reason', 'Amount (Rs)', 'Status', 'Penalty Date', 'Apply Date', 'Remarks', 'Saved On'];
 const AD_LINES_SHEET = 'Ad Lines', AD_LINES_HEAD = ['Sub Order No', 'Order Date', 'SKU', 'Status', 'Settlement (Rs)', 'Ad Order', 'Payment Date', 'Saved On', 'Sale (Rs)', 'Affiliate Fee (Rs)'];
 const AD_SPEND_SHEET = 'Ad Spend', AD_SPEND_HEAD = ['Ad Date', 'Deducted On', 'Campaign', 'Ad Cost incl GST (Rs)', 'Saved On'];
 const AD_MAX_LINES = 20000;
@@ -1658,6 +1663,27 @@ function adDay_(x) {
   if (x == null || x === '') return '';
   if (typeof x === 'string') { const m = x.match(/^(\d{4}-\d{2}-\d{2})/); if (m) return m[1]; }
   return dateKeyOf_(x) || '';
+}
+// Meesho "compensation and recovery statement": every compensation, claim and recovery per order. Re-reading a file updates the same entries (a PENDING one turns SUCCESS).
+function penSave_(req) {
+  const saved = Utilities.formatDate(new Date(), tz_(), 'yyyy-MM-dd HH:mm');
+  const rows = Array.isArray(req.rows) ? req.rows : [];
+  if (rows.length > AD_MAX_LINES) throw new Error('Too many rows in one go (' + rows.length + ').');
+  if (!rows.length) return { rows: 0 };
+  const sh = profitTab_(PEN_SHEET, 'Meesho compensation, claim and recovery statement, one line per entry. Saved by the tool. Reading a file again updates the same entries.', PEN_HEAD);
+  const have = profitRead_(sh, PEN_HEAD.length), idx = {};
+  const key = function (no, ty, re, am, ap) { return String(no).trim() + '|' + String(ty).trim().toUpperCase() + '|' + String(re).trim() + '|' + (Math.round((Number(am) || 0) * 100)) + '|' + adDay_(ap); };
+  have.forEach(function (v, i) { idx[key(v[0], v[1], v[2], v[3], v[6])] = i; });
+  let n = 0;
+  rows.forEach(function (l) {
+    const no = String(l[0] == null ? '' : l[0]).trim(); if (!no) return;
+    const row = [no, String(l[1] == null ? '' : l[1]).trim().toUpperCase(), String(l[2] == null ? '' : l[2]).trim(), Number(l[3]) || 0, String(l[4] == null ? '' : l[4]).trim().toUpperCase(), adDay_(l[5]), adDay_(l[6]), String(l[7] == null ? '' : l[7]).trim().slice(0, 200), saved];
+    const k = key(row[0], row[1], row[2], row[3], row[6]);
+    if (idx[k] === undefined) { idx[k] = have.length; have.push(row); } else have[idx[k]] = row;
+    n++;
+  });
+  profitWrite_(sh, PEN_HEAD, have);
+  return { rows: n, total: have.length };
 }
 function adSave_(req) {
   const saved = Utilities.formatDate(new Date(), tz_(), 'yyyy-MM-dd HH:mm');
@@ -1705,36 +1731,82 @@ function adOutcome_(status) {
   return 'p';   // blank, shipped, lost: not settled yet
 }
 // every order that was placed, is not cancelled and has no payment line yet, by the month it was placed (all orders, ad or not)
+// Everything the sheet knows about money per order, from every payment source: has = any payment line, pos = a line that really paid money (> 0).
+// A lost order whose only line is a Rs 0 RTO line is not paid yet: Meesho can still cancel the RTO later and pay the full amount.
+function moneyIndex_(ss) {
+  const has = {}, pos = {};
+  const sl = ss.getSheetByName(AD_LINES_SHEET);
+  (sl ? profitRead_(sl, AD_LINES_HEAD.length) : []).forEach(function (v) {
+    const no = String(v[0]).trim(); if (!no) return;
+    has[no] = 1; if ((Number(v[4]) || 0) > 0) pos[no] = 1;
+  });
+  ss.getSheets().forEach(function (sh) {
+    if (sh.getName().indexOf(LINES_PREFIX) !== 0) return;
+    const nos = profitCol_(sh, 1), amt = profitCol_(sh, 9);
+    nos.forEach(function (v, i) {
+      const no = String(v[0]).trim(); if (!no) return;
+      has[no] = 1; if ((Number(amt[i] && amt[i][0]) || 0) > 0) pos[no] = 1;
+    });
+  });
+  // compensation / claim statement: money really paid (SUCCESS) counts as paid; money still PENDING is shown as coming
+  const pend = {}; let penN = 0, penFirst = '', penLast = '', penAt = '';
+  const sp = ss.getSheetByName(PEN_SHEET);
+  (sp ? profitRead_(sp, PEN_HEAD.length) : []).forEach(function (v) {
+    const no = String(v[0]).trim(); if (!no) return;
+    penN++; const d = adDay_(v[5]); if (d && (!penFirst || d < penFirst)) penFirst = d; if (d && d > penLast) penLast = d; if (String(v[8]) > penAt) penAt = String(v[8]);
+    const ty = String(v[1]).toUpperCase(), amt = Number(v[3]) || 0, stt = String(v[4]).toUpperCase();
+    if (amt > 0 && (ty === 'COMPENSATION' || ty === 'CLAIM')) { if (stt === 'SUCCESS') { has[no] = 1; pos[no] = 1; } else pend[no] = (pend[no] || 0) + amt; }
+  });
+  return { has: has, pos: pos, pend: pend, pen: { n: penN, from: penFirst, to: penLast, at: penAt } };
+}
+// still waiting for money: no payment line at all, or a lost order that has not paid anything yet
+function stillUnpaid_(mi, no, st) { return !mi.has[no] || (String(st || '').trim().toUpperCase() === 'LOST' && !mi.pos[no]); }
+// Orders by state (from the Orders downloads): how many, delivered, returned, cancelled. Optional req.month = 'YYYY-MM'.
+function mapKey_(n) {
+  const k = String(n || '').toLowerCase().replace(/&/g, 'and').replace(/[^a-z]/g, '');
+  const A = { andamanandnicobarisland: 'andamanandnicobarislands', arunanchalpradesh: 'arunachalpradesh', nctofdelhi: 'delhi', dadaraandnagarhavelli: 'dadraandnagarhaveli', jammuandkashmir: 'jammuandkashmir', orissa: 'odisha', pondicherry: 'puducherry', uttaranchal: 'uttarakhand' };
+  return A[k] || k;
+}
+function mapGet_(req) {
+  const ss = SpreadsheetApp.getActiveSpreadsheet(), si = ss.getSheetByName(INFO_SHEET);
+  const month = req && req.month ? String(req.month) : '';
+  const S = {}, months = {}; let total = 0;
+  (si ? profitRead_(si, INFO_HEAD.length) : []).forEach(function (v) {
+    const no = String(v[0]).trim(), od = adDay_(v[1]); if (!no || !od) return;
+    months[od.slice(0, 7)] = 1;
+    if (month && od.slice(0, 7) !== month) return;
+    const k = mapKey_(v[5]); if (!k) return;
+    const st = String(v[4] || '').trim().toUpperCase(), r = S[k] || (S[k] = { k: k, name: String(v[5]).trim(), o: 0, d: 0, r: 0, c: 0 });
+    r.o++; total++;
+    if (st === 'DELIVERED') r.d++; else if (st.indexOf('RTO') === 0 || st.indexOf('RETURN') === 0) r.r++; else if (st === 'CANCELLED') r.c++;
+  });
+  return { states: Object.keys(S).map(function (k) { return S[k]; }), months: Object.keys(months).sort(), total: total, at: Utilities.formatDate(new Date(), tz_(), 'yyyy-MM-dd HH:mm') };
+}
 function unsGet_() {
   const ss = SpreadsheetApp.getActiveSpreadsheet();
   const sl = ss.getSheetByName(AD_LINES_SHEET), si = ss.getSheetByName(INFO_SHEET);
-  const lines = sl ? profitRead_(sl, AD_LINES_HEAD.length) : [], info = si ? profitRead_(si, INFO_HEAD.length) : [];
-  const paid = {};
-  lines.forEach(function (v) { const no = String(v[0]).trim(); if (no) paid[no] = 1; });
-  // an order that appears in any month's full payment lines is settled too
-  ss.getSheets().forEach(function (sh) {
-    if (sh.getName().indexOf(LINES_PREFIX) !== 0) return;
-    profitCol_(sh, 1).forEach(function (v) { const no = String(v[0]).trim(); if (no) paid[no] = 1; });
-  });
+  const info = si ? profitRead_(si, INFO_HEAD.length) : [];
+  const mi = moneyIndex_(ss);
   const M = {}; let total = 0, through = '';
   info.forEach(function (v) {
     const no = String(v[0]).trim(), od = adDay_(v[1]), st = String(v[4] || '').trim().toUpperCase();
-    if (!no || !od || !st || st === 'CANCELLED' || adClosed_(st) || paid[no]) return;
+    if (!no || !od || !st || st === 'CANCELLED' || adClosed_(st) || !stillUnpaid_(mi, no, st)) return;
     const m = od.slice(0, 7), g = M[m] || (M[m] = { month: m, ids: [], ad: 0 });
     const ad = String(v[6]).trim() === 'Ad order' ? 1 : 0;
-    g.ids.push([no, od, ad]); g.ad += ad; total++;
+    g.ids.push([no, od, ad, st, mi.pend[no] ? Math.round(mi.pend[no]) : 0]); g.ad += ad; total++;
     if (od > through) through = od;
   });
   const months = Object.keys(M).sort().reverse().map(function (k) {
     const g = M[k]; g.ids.sort(function (x, y) { return x[1] < y[1] ? -1 : x[1] > y[1] ? 1 : 0; });
     return { month: k, count: g.ids.length, adCount: g.ad, ids: g.ids };
   });
-  return { months: months, total: total, at: Utilities.formatDate(new Date(), tz_(), 'yyyy-MM-dd HH:mm') };
+  return { months: months, total: total, pen: mi.pen, at: Utilities.formatDate(new Date(), tz_(), 'yyyy-MM-dd HH:mm') };
 }
 function adGet_() {
   const ss = SpreadsheetApp.getActiveSpreadsheet();
   const sl = ss.getSheetByName(AD_LINES_SHEET), sp = ss.getSheetByName(AD_SPEND_SHEET), si = ss.getSheetByName(INFO_SHEET);
   const lines = sl ? profitRead_(sl, AD_LINES_HEAD.length) : [], spend = sp ? profitRead_(sp, AD_SPEND_HEAD.length) : [], info = si ? profitRead_(si, INFO_HEAD.length) : [];
+  const mi = moneyIndex_(ss);
   const profit = {};
   ss.getSheets().forEach(function (sh) {
     if (sh.getName().indexOf(LINES_PREFIX) !== 0) return;
@@ -1773,7 +1845,7 @@ function adGet_() {
     const x = recs[no]; if (x.od > through) through = x.od;
     const g = get(x.m), t = x.ad ? g.ad : g.org; t.n++; t[x.o]++;
     if (pay[no]) g.pl++;
-    if (x.ad && x.o !== 'c' && x.st && !adClosed_(x.st) && !pay[no] && profit[no] === undefined) g.uns.push({ no: no, od: x.od, sku: x.sku, st: x.st });   // placed, not cancelled, no payment line yet
+    if (x.ad && x.o !== 'c' && x.st && !adClosed_(x.st) && stillUnpaid_(mi, no, x.st)) g.uns.push({ no: no, od: x.od, sku: x.sku, st: x.st });   // placed, not cancelled, no payment line yet
     if (x.ad && x.o === 'r') { const st = String((pay[no] && pay[no].st) || x.st || '').toUpperCase(); if (st.indexOf('RTO') === 0) g.rto++; else g.ret++; }
     if (x.ad) {
       if (pay[no]) t.settle += pay[no].settle;

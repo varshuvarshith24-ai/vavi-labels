@@ -1039,7 +1039,7 @@ function customerHistory_(req, rowsIn) {
   return { ok: true, found: true, name: hit.name, address: hit.address, pincode: pin, conf: hit.conf, names: hit.names.length > 1 ? hit.names.slice(0, 5) : [], orders: hit.list.length, paid: st.paid + st.shipped, returned: st.returned, rto: st.rto, pending: st.pending, cancelled: st.cancelled, list: hit.list.slice(0, 80), paymentMonths: checked.months };
 }
 
-const SCRIPT_VERSION = '20 Dec 2026, 08:58';   // the app compares this with the version it expects (Settings > Health check)
+const SCRIPT_VERSION = '20 Dec 2026, 11:02';   // the app compares this with the version it expects (Settings > Health check)
 
 // One screen of "is everything in order": script version, saved payment months, size of the Orders tab, last backup
 function health_() {
@@ -1768,38 +1768,33 @@ function mapKey_(n) {
   return A[k] || k;
 }
 function mapGet_(req) {
+  // one state, same orders as SKU analysis (period + category), counted per pincode; the app turns pincodes into districts
   const ss = SpreadsheetApp.getActiveSpreadsheet(), si = ss.getSheetByName(INFO_SHEET);
-  const month = req && req.month ? String(req.month) : '';
-  const S = {}, months = {}; let total = 0;
-  const wantState = req && req.state ? mapKey_(req.state) : '', pins = {}; let nopin = 0, pinOf = null;
-  if (wantState) {   // pincode of every order (Orders tab: D = order no, J = pincode), only needed when one state is opened
-    pinOf = {};
-    const osh = ss.getSheetByName(ORDERS_SHEET);
-    if (osh) {
-      const last = lastRowWithValue_(osh, 1);
-      if (last >= FIRST_ROW) osh.getRange(FIRST_ROW, 4, last - FIRST_ROW + 1, 7).getValues().forEach(function (v) {
-        const no = String(v[0]).trim(), pin = String(v[6] || '').replace(/\D/g, '');
-        if (no && pin.length === 6) { pinOf[no] = pin; pinOf[no.replace(/_\d+$/, '')] = pin; }
-      });
-    }
-  }
+  const ok = function (d) { return /^\d{4}-\d{2}-\d{2}$/.test(String(d || '')); };
+  const from = ok(req && req.from) ? req.from : '', to = ok(req && req.to) ? req.to : '';
+  const want = req && req.state ? mapKey_(req.state) : '', cat = req && req.cat ? String(req.cat) : '';
+  const skuCat = {};
+  try { const g = skuGet_(); if (g.exists) g.categories.forEach(function (c) { c.skus.forEach(function (x) { skuCat[skuKey_(x)] = c.name; }); }); } catch (e) { /* use the category saved with each order */ }
+  const stOf = {};
   (si ? profitRead_(si, INFO_HEAD.length) : []).forEach(function (v) {
-    const no = String(v[0]).trim(), od = adDay_(v[1]); if (!no || !od) return;
-    months[od.slice(0, 7)] = 1;
-    if (month && od.slice(0, 7) !== month) return;
-    const k = mapKey_(v[5]); if (!k) return;
-    const st = String(v[4] || '').trim().toUpperCase(), r = S[k] || (S[k] = { k: k, name: String(v[5]).trim(), o: 0, d: 0, r: 0, c: 0 });
-    r.o++; total++;
-    const isD = st === 'DELIVERED', isR = st.indexOf('RTO') === 0 || st.indexOf('RETURN') === 0, isC = st === 'CANCELLED';
-    if (isD) r.d++; else if (isR) r.r++; else if (isC) r.c++;
-    if (wantState && k === wantState) {
-      const pin = pinOf[no] || pinOf[no.replace(/_\d+$/, '')];
-      if (!pin) { nopin++; return; }
-      const p = pins[pin] || (pins[pin] = [0, 0, 0, 0]);
-      p[0]++; if (isD) p[1]++; else if (isR) p[2]++; else if (isC) p[3]++;
-    }
+    const no = String(v[0]).trim(); if (!no) return;
+    const st = String(v[4] || '').trim().toUpperCase(), x = st === 'DELIVERED' ? 'd' : (st.indexOf('RTO') === 0 || st.indexOf('RETURN') === 0) ? 'r' : st === 'CANCELLED' ? 'c' : 'p';
+    stOf[no] = x; stOf[no.replace(/_\d+$/, '')] = x;
   });
-  return { pins: wantState ? pins : undefined, nopin: wantState ? nopin : undefined, states: Object.keys(S).map(function (k) { return S[k]; }), months: Object.keys(months).sort(), total: total, at: Utilities.formatDate(new Date(), tz_(), 'yyyy-MM-dd HH:mm') };
+  const pins = {}; let nopin = 0, total = 0;
+  ordersForInsights_().forEach(function (v) {
+    const dk = dateKeyOf_(v[0]); if (!dk || (from && dk < from) || (to && dk > to)) return;
+    const sku = String(v[4] == null ? '' : v[4]).trim(), c = skuCat[skuKey_(sku)] || String(v[5] || '').trim() || 'Other';
+    if (cat && c !== cat) return;
+    const pin = String(v[9] == null ? '' : v[9]).replace(/\D/g, '');
+    if (mapKey_(pinState_(v[9])) !== want) return;
+    total++;
+    if (pin.length !== 6) { nopin++; return; }
+    const no = String(v[3] == null ? '' : v[3]).trim(), x = stOf[no] || stOf[no.replace(/_\d+$/, '')] || 'p';
+    const p = pins[pin] || (pins[pin] = [0, 0, 0, 0]);
+    p[0]++; if (x === 'd') p[1]++; else if (x === 'r') p[2]++; else if (x === 'c') p[3]++;
+  });
+  return { pins: pins, nopin: nopin, total: total, at: Utilities.formatDate(new Date(), tz_(), 'yyyy-MM-dd HH:mm') };
 }
 function unsGet_() {
   const ss = SpreadsheetApp.getActiveSpreadsheet();
@@ -1896,18 +1891,21 @@ function adGet_() {
   const F = {};
   lines.forEach(function (v) {
     const pd = adDay_(v[6]); if (!pd) return;
-    const k = pd.slice(0, 7), g = F[k] || (F[k] = { month: k, known: false, paid: 0, n: 0, fee: 0, sale: 0, settle: 0, ret: 0, ad: 0, sku: {} });
+    const k = pd.slice(0, 7), g = F[k] || (F[k] = { month: k, known: false, paid: 0, n: 0, fee: 0, sale: 0, settle: 0, ret: 0, ad: 0, del: 0, can: 0, rto: 0, rtn: 0, pf: 0, pn: 0, seen: {}, sku: {} });
     g.paid++;
     if (v[9] !== '' && v[9] != null) g.known = true;
     const fee = Number(v[9]) || 0; if (fee <= 0) return;
     g.n++; g.fee += fee; g.sale += Number(v[8]) || 0; g.settle += Number(v[4]) || 0;
-    if (adOutcome_(v[3]) === 'r') g.ret++;
+    const oc = adOutcome_(v[3]);
+    if (oc === 'r') { g.ret++; if (String(v[3] || '').toLowerCase().indexOf('rto') === 0) g.rto++; else g.rtn++; } else if (oc === 'd') g.del++; else if (oc === 'c') g.can++;
+    const pno = String(v[0]).trim();
+    if (pno && !g.seen[pno]) { g.seen[pno] = 1; if (profit[pno] !== undefined) { g.pf += profit[pno]; g.pn++; } }
     if (String(v[5]).trim() !== '') g.ad++;
     const sk = String(v[2] || '').trim() || '(no SKU)', s = g.sku[sk] || (g.sku[sk] = { sku: sk, n: 0, fee: 0 }); s.n++; s.fee += fee;
   });
   const influencer = Object.keys(F).sort().reverse().map(function (k) {
     const g = F[k];
-    return { month: k, known: g.known, paidLines: g.paid, orders: g.n, fee: r2(g.fee), avgFee: g.n ? r2(g.fee / g.n) : 0, feePct: g.sale > 0 ? g.fee / g.sale * 100 : null, share: g.paid ? g.n / g.paid : null, settled: r2(g.settle), returned: g.ret, alsoAd: g.ad,
+    return { month: k, known: g.known, paidLines: g.paid, orders: g.n, fee: r2(g.fee), avgFee: g.n ? r2(g.fee / g.n) : 0, feePct: g.sale > 0 ? g.fee / g.sale * 100 : null, share: g.paid ? g.n / g.paid : null, settled: r2(g.settle), returned: g.ret, alsoAd: g.ad, delivered: g.del, cancelled: g.can, returnedRto: g.rto, returnedReturn: g.rtn, sale: r2(g.sale), profit: g.pn ? r2(g.pf) : null, profitCovered: g.pn, profitOf: Object.keys(g.seen).length,
       skus: Object.keys(g.sku).map(function (s) { return { sku: g.sku[s].sku, n: g.sku[s].n, fee: r2(g.sku[s].fee) }; }).sort(function (x, y) { return y.fee - x.fee; }).slice(0, 10) };
   });
   return { months: months, influencer: influencer, through: through, payThrough: payThrough, savedLines: lines.length, at: Utilities.formatDate(new Date(), tz_(), 'yyyy-MM-dd HH:mm') };

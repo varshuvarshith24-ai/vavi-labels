@@ -1039,7 +1039,7 @@ function customerHistory_(req, rowsIn) {
   return { ok: true, found: true, name: hit.name, address: hit.address, pincode: pin, conf: hit.conf, names: hit.names.length > 1 ? hit.names.slice(0, 5) : [], orders: hit.list.length, paid: st.paid + st.shipped, returned: st.returned, rto: st.rto, pending: st.pending, cancelled: st.cancelled, list: hit.list.slice(0, 80), paymentMonths: checked.months };
 }
 
-const SCRIPT_VERSION = '19 Dec 2026, 21:47';   // the app compares this with the version it expects (Settings > Health check)
+const SCRIPT_VERSION = '20 Dec 2026, 08:58';   // the app compares this with the version it expects (Settings > Health check)
 
 // One screen of "is everything in order": script version, saved payment months, size of the Orders tab, last backup
 function health_() {
@@ -1771,6 +1771,18 @@ function mapGet_(req) {
   const ss = SpreadsheetApp.getActiveSpreadsheet(), si = ss.getSheetByName(INFO_SHEET);
   const month = req && req.month ? String(req.month) : '';
   const S = {}, months = {}; let total = 0;
+  const wantState = req && req.state ? mapKey_(req.state) : '', pins = {}; let nopin = 0, pinOf = null;
+  if (wantState) {   // pincode of every order (Orders tab: D = order no, J = pincode), only needed when one state is opened
+    pinOf = {};
+    const osh = ss.getSheetByName(ORDERS_SHEET);
+    if (osh) {
+      const last = lastRowWithValue_(osh, 1);
+      if (last >= FIRST_ROW) osh.getRange(FIRST_ROW, 4, last - FIRST_ROW + 1, 7).getValues().forEach(function (v) {
+        const no = String(v[0]).trim(), pin = String(v[6] || '').replace(/\D/g, '');
+        if (no && pin.length === 6) { pinOf[no] = pin; pinOf[no.replace(/_\d+$/, '')] = pin; }
+      });
+    }
+  }
   (si ? profitRead_(si, INFO_HEAD.length) : []).forEach(function (v) {
     const no = String(v[0]).trim(), od = adDay_(v[1]); if (!no || !od) return;
     months[od.slice(0, 7)] = 1;
@@ -1778,9 +1790,16 @@ function mapGet_(req) {
     const k = mapKey_(v[5]); if (!k) return;
     const st = String(v[4] || '').trim().toUpperCase(), r = S[k] || (S[k] = { k: k, name: String(v[5]).trim(), o: 0, d: 0, r: 0, c: 0 });
     r.o++; total++;
-    if (st === 'DELIVERED') r.d++; else if (st.indexOf('RTO') === 0 || st.indexOf('RETURN') === 0) r.r++; else if (st === 'CANCELLED') r.c++;
+    const isD = st === 'DELIVERED', isR = st.indexOf('RTO') === 0 || st.indexOf('RETURN') === 0, isC = st === 'CANCELLED';
+    if (isD) r.d++; else if (isR) r.r++; else if (isC) r.c++;
+    if (wantState && k === wantState) {
+      const pin = pinOf[no] || pinOf[no.replace(/_\d+$/, '')];
+      if (!pin) { nopin++; return; }
+      const p = pins[pin] || (pins[pin] = [0, 0, 0, 0]);
+      p[0]++; if (isD) p[1]++; else if (isR) p[2]++; else if (isC) p[3]++;
+    }
   });
-  return { states: Object.keys(S).map(function (k) { return S[k]; }), months: Object.keys(months).sort(), total: total, at: Utilities.formatDate(new Date(), tz_(), 'yyyy-MM-dd HH:mm') };
+  return { pins: wantState ? pins : undefined, nopin: wantState ? nopin : undefined, states: Object.keys(S).map(function (k) { return S[k]; }), months: Object.keys(months).sort(), total: total, at: Utilities.formatDate(new Date(), tz_(), 'yyyy-MM-dd HH:mm') };
 }
 function unsGet_() {
   const ss = SpreadsheetApp.getActiveSpreadsheet();

@@ -5663,7 +5663,7 @@ input[type="date"] { box-sizing: border-box; max-width: 100%; min-width: 0; }
 // App version and "new version available" notice (standalone page only). The page checks its own address for a newer build.
 (function () {
   if (window.claude && window.claude.use) return;
-  var VAVI_APP_VERSION="20 Dec 2026, 11:02"; window.VaviAppVersion = VAVI_APP_VERSION;
+  var VAVI_APP_VERSION="20 Dec 2026, 11:09"; window.VaviAppVersion = VAVI_APP_VERSION;
   function $(id) { return document.getElementById(id); }
   function el(tag, cls, text) { var n = document.createElement(tag); if (cls) n.className = cls; if (text !== undefined) n.textContent = text; return n; }
   var banner = $("upd-banner"), host = $("ver-card"), lastCheck = 0, newVer = "", showVn = function () {};
@@ -6909,7 +6909,7 @@ if (typeof module !== 'undefined' && module.exports) module.exports = api; else 
 (function () {
   var host = document.getElementById("health-card"), SH = window.VaviSheet;
   if (!host || !SH) return;
-  var EXPECT = "20 Dec 2026, 11:02", KEY = "vavi_health"; window.VaviExpect = EXPECT;
+  var EXPECT = "20 Dec 2026, 11:09", KEY = "vavi_health"; window.VaviExpect = EXPECT;
   function el(t, c, x) { var e = document.createElement(t); if (c) e.className = c; if (x != null) e.textContent = x; return e; }
   var MN = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
   function monthName(m) { var x = /^(\d{4})-(\d{2})/.exec(String(m || "")); return x ? MN[+x[2] - 1] + " " + x[1] : String(m || ""); }
@@ -7497,27 +7497,10 @@ if (typeof module !== 'undefined' && module.exports) module.exports = api; else 
     two.appendChild(tile2(rs(m.avgFee), "Average fee", (m.feePct === null ? "\u2013" : m.feePct.toFixed(1)) + "% of sale"));
     two.appendChild(tile2(String(m.alsoAd || 0), "Also ad orders", pct(m.alsoAd || 0, m.orders) + " of influencer orders"));
     fb.appendChild(two);
-    var tot = m.orders, shipped = (m.delivered || 0) + (m.returned || 0);
-    var three = el("div", "ad-g3");
-    three.appendChild(tile2(String(m.delivered || 0), "Delivered", pct(m.delivered || 0, tot)));
-    var tR = tile2(String(m.returned || 0), "Returned \u25BE", pct(m.returned || 0, shipped));
-    tR.classList.add("tap"); tR.tabIndex = 0; tR.setAttribute("role", "button"); tR.setAttribute("aria-expanded", "false");
-    var more = el("div", "ad-more");
-    var r1 = el("div", "ad-mrow"); r1.appendChild(el("span", "", "Returned by customer")); r1.appendChild(el("b", "", nf.format(m.returnedReturn || 0))); more.appendChild(r1);
-    var r2 = el("div", "ad-mrow"); r2.appendChild(el("span", "", "RTO (not delivered)")); r2.appendChild(el("b", "", nf.format(m.returnedRto || 0))); more.appendChild(r2);
-    tR.appendChild(more);
-    function flip() { var o = tR.classList.toggle("open"); tR.setAttribute("aria-expanded", o ? "true" : "false"); tR.querySelector("span").textContent = o ? "Returned \u25B4" : "Returned \u25BE"; }
-    tR.addEventListener("click", flip); tR.addEventListener("keydown", function (e) { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); flip(); } });
-    three.appendChild(tR);
-    three.appendChild(tile2(String(m.cancelled || 0), "Cancelled", pct(m.cancelled || 0, tot)));
-    fb.appendChild(three); fb.appendChild(el("hr", "ad-hr"));
+    fb.appendChild(el("hr", "ad-hr"));
     var money = el("div", "ad-money");
-    function mrow(l, v, cls) { var r = el("div", "ad-mrow" + (cls ? " " + cls : "")); r.appendChild(el("span", "", l)); r.appendChild(el("b", "", v)); money.appendChild(r); }
     var hasP = m.profit !== null && m.profit !== undefined;
-    mrow("Sale value", rs(m.sale || 0));
-    mrow("Influencer fees", sg(-m.fee));
-    mrow("Settled after the fee", sg(m.settled));
-    mrow("Profit after the fee", hasP ? sg(m.profit) : "\u2013", "net");
+    var r = el("div", "ad-mrow net"); r.appendChild(el("span", "", "Net profit after influencer fees")); r.appendChild(el("b", "", hasP ? sg(m.profit) : "\u2013")); money.appendChild(r);
     fb.appendChild(money);
     if (!hasP) fb.appendChild(el("p", "sub vdim", "profit shows once this month is saved in Settlements"));
     else if (m.profitCovered < m.profitOf) fb.appendChild(el("p", "sub vdim", "profit known for " + m.profitCovered + " of " + m.profitOf + " influencer orders; save the other payment months in Settlements"));
